@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -17,6 +18,7 @@ import com.google.gson.annotations.SerializedName
  * @property folderName Resolved human-readable folder name for UI display.
  * @property isAdvanced Whether the flow is an Advanced Flow.
  */
+@Keep
 data class FlowDto(
     @SerializedName("id") val id: String,
     @SerializedName("name") val name: String,

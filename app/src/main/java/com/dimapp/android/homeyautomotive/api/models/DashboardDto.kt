@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -15,6 +16,7 @@ import com.google.gson.annotations.SerializedName
  * @property name Human-readable dashboard name.
  * @property columns Ordered list of column containers, each holding widgets.
  */
+@Keep
 data class DashboardDto(
     @SerializedName("id")      val id: String,
     @SerializedName("name")    val name: String? = null,
@@ -29,6 +31,7 @@ data class DashboardDto(
  * @property id Unique column UUID.
  * @property widgets Ordered list of widget items inside this column.
  */
+@Keep
 data class DashboardColumnDto(
     @SerializedName("id")      val id: String,
     @SerializedName("widgets") val widgets: List<DashboardWidgetDto> = emptyList()
@@ -41,9 +44,10 @@ data class DashboardColumnDto(
  * - One row for each Virtual Dashboard found via the Companion App API.
  *
  * @property id Unique widget UUID.
- * @property type Widget type identifier (e.g. `"devices_custom"`).
- * @property data Widget data payload; contains device IDs when [type] is `"devices_custom"`.
+ * @property type Widget type identifier (e.g. `"devices_custom"`, `"flows_custom"`).
+ * @property data Widget data payload containing device IDs and/or flow IDs.
  */
+@Keep
 data class DashboardWidgetDto(
     @SerializedName("id")   val id: String,
     @SerializedName("type") val type: String?,
@@ -51,12 +55,15 @@ data class DashboardWidgetDto(
 )
 
 /**
- * DTO for the `data` block of a `"devices_custom"` widget.
+ * DTO for the `data` block of `"devices_custom"` or `"flows_custom"` widgets.
  *
  * Public data class.
  *
  * @property deviceIds List of Homey device UUIDs explicitly added to this widget.
+ * @property flowIds List of Homey flow UUIDs explicitly added to this widget.
  */
+@Keep
 data class DashboardWidgetDataDto(
-    @SerializedName("deviceIds") val deviceIds: List<String> = emptyList()
+    @SerializedName("deviceIds") val deviceIds: List<String> = emptyList(),
+    @SerializedName("flowIds")   val flowIds: List<String> = emptyList()
 )

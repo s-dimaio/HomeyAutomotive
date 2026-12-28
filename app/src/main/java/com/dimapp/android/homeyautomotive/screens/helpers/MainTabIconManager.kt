@@ -58,6 +58,10 @@ class MainTabIconManager(
     private var homeSecureIcon: CarIcon? = null
     private var homeAlertIcon: CarIcon? = null
 
+    /** Cached card icons for Flows displayed inside the legacy flat GridTemplate (API Level <= 7). */
+    private var flowStandardCardIcon: CarIcon? = null
+    private var flowAdvancedCardIcon: CarIcon? = null
+
     init {
         // Pre-warm placeholders to ensure they are ready for the first render
         _getPlaceholder(isLight = true, isActive = false)
@@ -129,10 +133,45 @@ class MainTabIconManager(
                 homeSecureIcon = IconFetcher.getStyledIconFromResource(
                     context = carContext,
                     resId = R.drawable.ic_overview_home,
-                    badgeType = IconFetcher.BadgeType.NONE
+                    badgeType = IconFetcher.BadgeType.NONE,
+                    centerContent = true
                 )
             }
             homeSecureIcon!!
+        }
+    }
+
+    /**
+     * Returns a styled rounded-card [CarIcon] for a Flow displayed inside a [androidx.car.app.model.GridTemplate]
+     * (used on Car App API Level <= 7 hosts) to visually match device cards.
+     *
+     * Public method.
+     *
+     * @public
+     * @param isAdvanced `true` for an Advanced Flow, `false` for a Standard Flow.
+     * @return Cached [CarIcon] rendered on the standard white rounded card background.
+     * @example
+     * val icon = iconManager.getFlowCardIcon(isAdvanced = flow.isAdvanced)
+     */
+    fun getFlowCardIcon(isAdvanced: Boolean): CarIcon {
+        return if (isAdvanced) {
+            if (flowAdvancedCardIcon == null) {
+                flowAdvancedCardIcon = IconFetcher.getStyledIconFromResource(
+                    context = carContext,
+                    resId = R.drawable.ic_flow_advanced,
+                    badgeType = IconFetcher.BadgeType.NONE
+                )
+            }
+            flowAdvancedCardIcon!!
+        } else {
+            if (flowStandardCardIcon == null) {
+                flowStandardCardIcon = IconFetcher.getStyledIconFromResource(
+                    context = carContext,
+                    resId = R.drawable.ic_flow_standard,
+                    badgeType = IconFetcher.BadgeType.NONE
+                )
+            }
+            flowStandardCardIcon!!
         }
     }
 
@@ -150,6 +189,8 @@ class MainTabIconManager(
         fetchingIcons.clear()
         homeSecureIcon = null
         homeAlertIcon = null
+        flowStandardCardIcon = null
+        flowAdvancedCardIcon = null
         lightOnPlaceholder = null
         lightOffPlaceholder = null
         lockOpenPlaceholder = null

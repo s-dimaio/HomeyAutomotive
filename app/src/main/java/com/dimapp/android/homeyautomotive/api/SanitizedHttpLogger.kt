@@ -33,6 +33,7 @@ class SanitizedHttpLogger(
 
     companion object {
         private val SESSION_PARAM_REGEX = Regex("([?&]session=)([0-9a-fA-F]{8})[0-9a-fA-F]{56}")
+        private val TOKEN_PARAM_REGEX = Regex("([?&]token=)([^&\\s]+)")
         private val HOMEY_ID_URL_REGEX = Regex("(https://|/api/|x-homey-id:\\s*)([0-9a-fA-F]{4})[0-9a-fA-F]{16}([0-9a-fA-F]{4})")
 
         /**
@@ -71,6 +72,11 @@ class SanitizedHttpLogger(
             // Mask session IDs in query parameters: ?session=12345678...***
             result = SESSION_PARAM_REGEX.replace(result) { match ->
                 "${match.groupValues[1]}${match.groupValues[2]}...***"
+            }
+
+            // Mask tokens in query parameters: ?token=***
+            result = TOKEN_PARAM_REGEX.replace(result) { match ->
+                "${match.groupValues[1]}***"
             }
 
             // Mask 24-char hex Athom IDs in connect.athom.com URLs or headers

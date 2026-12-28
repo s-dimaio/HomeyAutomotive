@@ -7,6 +7,7 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.core.content.pm.PackageInfoCompat
@@ -88,6 +89,19 @@ class SystemInfoScreen(carContext: CarContext) : Screen(carContext) {
             Row.Builder()
                 .setTitle(carContext.getString(R.string.info_privacy_policy_title))
                 .addText(carContext.getString(R.string.info_privacy_policy_url))
+                .build()
+        )
+
+        // 6. Diagnostic Log (parked only)
+        listBuilder.addItem(
+            Row.Builder()
+                .setTitle(carContext.getString(R.string.info_diagnostic_log_title))
+                .addText(carContext.getString(R.string.info_diagnostic_log_subtitle))
+                .setOnClickListener(
+                    ParkedOnlyOnClickListener.create {
+                        screenManager.push(DiagnosticLogScreen(carContext))
+                    }
+                )
                 .build()
         )
 

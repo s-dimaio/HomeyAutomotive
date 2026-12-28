@@ -176,13 +176,20 @@ class OAuthSignInScreen(
     }
 
     private fun _showError(isExpired: Boolean) {
-        screenManager.push(OAuthErrorScreen(carContext, targetHomeyId, isSessionExpired = isExpired) {
-            if (isExpired) {
-                _refreshSession()
-            } else {
-                _retrySetup()
+        screenManager.push(
+            OAuthErrorScreen(
+                carContext = carContext,
+                homeyId = targetHomeyId,
+                isSessionExpired = isExpired,
+                diagnosticInfo = if (isExpired) null else authRepo.lastAuthDiagnostic
+            ) {
+                if (isExpired) {
+                    _refreshSession()
+                } else {
+                    _retrySetup()
+                }
             }
-        })
+        )
     }
 
     /**

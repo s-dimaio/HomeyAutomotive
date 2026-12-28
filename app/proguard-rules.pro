@@ -18,8 +18,9 @@
 
 # ── Gson / JSON models ────────────────────────────────────────────────────────
 # Gson uses reflection to read/write field names on data classes.
-# Without these rules R8 renames fields and JSON deserialization silently fails or crashes.
+# Without these rules R8 in Full Mode strips write-only fields or renames members, breaking serialization.
 -keepattributes *Annotation*
+-keepattributes Signature
 -keep class sun.misc.Unsafe { *; }
 -keep class com.google.gson.** { *; }
 -keep class com.google.gson.stream.** { *; }
@@ -28,17 +29,67 @@
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
 
-# Keep all class members annotated with @SerializedName
+# Keep all class members annotated with @SerializedName or Android @Keep
 -keepclassmembers class * {
     @com.google.gson.annotations.SerializedName <fields>;
+    @com.google.gson.annotations.SerializedName <methods>;
 }
 
-# Keep all DTO, storage, and model packages in their entirety
--keep class com.dimapp.android.homeyautomotive.api.** { *; }
--keep class com.dimapp.android.homeyautomotive.api.models.** { *; }
--keep class com.dimapp.android.homeyautomotive.model.** { *; }
--keep class com.dimapp.android.homeyautomotive.repository.models.** { *; }
--keep class com.dimapp.android.homeyautomotive.storage.** { *; }
+# Keep all DTO, storage, and model packages with their fields, constructors, and methods intact
+-keep class com.dimapp.android.homeyautomotive.api.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+-keepclassmembers class com.dimapp.android.homeyautomotive.api.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+
+-keep class com.dimapp.android.homeyautomotive.api.models.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+-keepclassmembers class com.dimapp.android.homeyautomotive.api.models.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+
+-keep class com.dimapp.android.homeyautomotive.model.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+-keepclassmembers class com.dimapp.android.homeyautomotive.model.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+
+-keep class com.dimapp.android.homeyautomotive.repository.models.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+-keepclassmembers class com.dimapp.android.homeyautomotive.repository.models.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+
+-keep class com.dimapp.android.homeyautomotive.storage.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
+-keepclassmembers class com.dimapp.android.homeyautomotive.storage.** {
+    <fields>;
+    <init>(...);
+    <methods>;
+}
 
 # ── OkHttp ────────────────────────────────────────────────────────────────────
 -dontwarn okhttp3.**

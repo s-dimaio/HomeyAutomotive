@@ -138,10 +138,19 @@ class TokenInjectorInterceptor(
 
         val bearer = runBlocking { authRepo.getValidDelegationToken(hubId) }
 
-        val request = if (bearer != null && originalRequest.header("Authorization") == null) {
-            originalRequest.newBuilder()
-                .header("Authorization", bearer)
-                .build()
+        val request = if (bearer != null) {
+            val reqBuilder = originalRequest.newBuilder()
+            if (originalRequest.header("Authorization") == null) {
+                reqBuilder.header("Authorization", bearer)
+            }
+            if (originalRequest.url.encodedPath.contains("app/com.dimapp.aaos")) {
+                val rawToken = bearer.removePrefix("Bearer ").trim()
+                val urlWithToken = originalRequest.url.newBuilder()
+                    .setQueryParameter("token", rawToken)
+                    .build()
+                reqBuilder.url(urlWithToken)
+            }
+            reqBuilder.build()
         } else {
             originalRequest
         }
@@ -157,10 +166,16 @@ class TokenInjectorInterceptor(
                     // Close the previous failed response body before retrying
                     response.close()
 
-                    val newRequest = originalRequest.newBuilder()
+                    val newReqBuilder = originalRequest.newBuilder()
                         .header("Authorization", newBearer)
-                        .build()
-                    return chain.proceed(newRequest)
+                    if (originalRequest.url.encodedPath.contains("app/com.dimapp.aaos")) {
+                        val newRawToken = newBearer.removePrefix("Bearer ").trim()
+                        val urlWithToken = originalRequest.url.newBuilder()
+                            .setQueryParameter("token", newRawToken)
+                            .build()
+                        newReqBuilder.url(urlWithToken)
+                    }
+                    return chain.proceed(newReqBuilder.build())
                 }
             }
         }

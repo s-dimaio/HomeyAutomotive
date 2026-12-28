@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -22,6 +23,7 @@ import com.google.gson.annotations.SerializedName
  *   `https://my.homey.app/img/devices/{iconOverride}.svg` (no auth required).
  *   Takes priority over [iconObj].
  */
+@Keep
 data class DeviceDto(
     @SerializedName("id") val id: String,
     @SerializedName("name") val name: String,
@@ -56,8 +58,23 @@ data class DeviceDto(
  *
  * @property url Relative URL to the icon image (usually SVG).
  */
+@Keep
 data class IconObjDto(
     @SerializedName("url") val url: String?
+)
+
+/**
+ * DTO for a single enum entry inside [CapabilityDto.values].
+ *
+ * Public data class.
+ *
+ * @property id Enum identifier returned by the Homey driver (e.g. `"armed"`, `"disarmed"`).
+ * @property title Human-readable title (string or localized map `{en, it}`).
+ */
+@Keep
+data class CapabilityEnumValueDto(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("title") val title: Any? = null
 )
 
 /**
@@ -69,12 +86,17 @@ data class IconObjDto(
  * @property type Capability type identifier (e.g. `"boolean"`, `"number"`, `"enum"`).
  * @property title Human-readable capability title (optional, locale-dependent).
  * @property setable Whether this capability supports write operations.
+ * @property units Optional unit symbol (string or localized map `{en, it}`, e.g. `"W"`, `"%"`, `"°C"`).
+ * @property values Optional list of localized enum value definitions for `"enum"` capabilities.
  */
+@Keep
 data class CapabilityDto(
     @SerializedName("value") val value: Any?,
     @SerializedName("type") val type: String?,
     @SerializedName("title") val title: Any?,
-    @SerializedName("setable") val setable: Boolean?
+    @SerializedName("setable") val setable: Boolean?,
+    @SerializedName("units") val units: Any? = null,
+    @SerializedName("values") val values: List<CapabilityEnumValueDto>? = null
 )
 
 /**
@@ -86,6 +108,7 @@ data class CapabilityDto(
  * @property deviceIds Array of child device IDs if this device is a group.
  * @property climateExclude Whether this device is excluded from Homey climate calculations.
  */
+@Keep
 data class SettingsDto(
     @SerializedName("deviceIds") val deviceIds: List<String>? = null,
     @SerializedName("climate_exclude") val climateExclude: Boolean? = false

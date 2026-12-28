@@ -6,6 +6,7 @@ import com.dimapp.android.homeyautomotive.R
 import com.dimapp.android.homeyautomotive.api.models.FlowDto
 import com.dimapp.android.homeyautomotive.repository.models.HomeyResult
 import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
+import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -79,6 +80,10 @@ class FlowRepository(
                 if (flowsResponse?.isSuccessful != true && advFlowsResponse?.isSuccessful != true) {
                     val code = flowsResponse?.code() ?: advFlowsResponse?.code() ?: 500
                     Log.e(TAG, "Flows fetch failed: HTTP $code")
+                    DiagnosticLogManager.record("Flows", "FAILED: HTTP $code")
+                    if (code == 401 && !currentHubId.isNullOrBlank()) {
+                        storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                    }
                     return@coroutineScope HomeyResult.Error(
                         context.getString(R.string.repo_error_flow_http, code)
                     )
@@ -119,10 +124,12 @@ class FlowRepository(
                 cachedFlows = flows
                 cachedHubId = currentHubId
                 Log.d(TAG, "Fetched and cached ${flows.size} triggerable flows (${standardFlows.size} standard, ${advancedFlows.size} advanced).")
+                DiagnosticLogManager.record("Flows", "OK: std=${standardFlows.size}, adv=${advancedFlows.size}")
                 HomeyResult.Success(flows)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Exception during getTriggerableFlows: ${e.message}", e)
+            DiagnosticLogManager.record("Flows", "EXCEPTION: ${DiagnosticLogManager.classifyException(e)}")
             HomeyResult.Error(context.getString(R.string.repo_error_conn_failed, e.message ?: "Unknown error"))
         }
     }
@@ -187,10 +194,12 @@ class FlowRepository(
             } else {
                 val errorBody = response.errorBody()?.string().orEmpty()
                 Log.e(TAG, "[FlowRepository:triggerFlow] Trigger flow '$flowId' (isAdvanced=$isAdvanced) failed: HTTP ${response.code()} - errorBody: $errorBody")
+                DiagnosticLogManager.record("Flows", "Trigger FAILED ($flowId): HTTP ${response.code()}")
                 HomeyResult.Error(context.getString(R.string.repo_error_flow_trigger_http, response.code()))
             }
         } catch (e: Exception) {
             Log.e(TAG, "[FlowRepository:triggerFlow] Exception triggering flow '$flowId': ${e.message}", e)
+            DiagnosticLogManager.record("Flows", "Trigger EXCEPTION ($flowId): ${DiagnosticLogManager.classifyException(e)}")
             HomeyResult.Error(context.getString(R.string.repo_error_network, e.message ?: "Unknown error"))
         }
     }

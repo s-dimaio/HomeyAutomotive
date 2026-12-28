@@ -3,6 +3,7 @@ package com.dimapp.android.homeyautomotive.repository
 import android.content.Context
 import com.dimapp.android.homeyautomotive.BuildConfig
 import com.dimapp.android.homeyautomotive.R
+import com.dimapp.android.homeyautomotive.api.HomeOverviewConfigDto
 import com.dimapp.android.homeyautomotive.api.HomeyCompanionApiClient
 import com.dimapp.android.homeyautomotive.api.models.DeviceDto
 import com.dimapp.android.homeyautomotive.api.models.SetCapabilityBody
@@ -12,9 +13,13 @@ import com.dimapp.android.homeyautomotive.repository.models.CAP_ONOFF
 import com.dimapp.android.homeyautomotive.repository.models.CLIMATE_CLASSES
 import com.dimapp.android.homeyautomotive.repository.models.DOOR_CLASSES
 import com.dimapp.android.homeyautomotive.repository.models.LIGHT_CLASSES
+import com.dimapp.android.homeyautomotive.repository.models.HomeOverviewCustomReading
+import com.dimapp.android.homeyautomotive.repository.models.HomeOverviewFormatter
+import com.dimapp.android.homeyautomotive.repository.models.HomeOverviewSnapshot
 import com.dimapp.android.homeyautomotive.repository.models.HomeyDevice
 import com.dimapp.android.homeyautomotive.repository.models.HomeyResult
 import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
+import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,7 +44,49 @@ class DeviceRepository(
     private var cachedOutdoorTemperature: Double? = null
     private var cachedThermometersConfig: Map<String, String>? = null
     private var cachedAllowedClimateClasses: Set<String>? = null
+    private var cachedFavoriteFlowIds: Set<String> = emptySet()
+    private var cachedOverviewConfig: HomeOverviewConfigDto = HomeOverviewConfigDto()
+    private var hasLoadedOverviewConfig: Boolean = false
+    private var cachedOverviewCustomReadings: List<HomeOverviewCustomReading> = emptyList()
+    private var cachedPresentUsersCount: Int? = null
     private var demoDevices: MutableList<HomeyDevice>? = null
+
+    /**
+     * Returns the latest aggregated [HomeOverviewSnapshot] containing effective configuration,
+     * temperatures, presence count, and formatted readings for custom overview devices.
+     *
+     * Public method.
+     *
+     * @return Latest [HomeOverviewSnapshot].
+     * @example
+     * val snapshot = repo.getHomeOverviewSnapshot()
+     */
+    fun getHomeOverviewSnapshot(): HomeOverviewSnapshot {
+        return HomeOverviewSnapshot(
+            config = cachedOverviewConfig,
+            avgIndoorTemperature = cachedIndoorTemperature,
+            avgOutdoorTemperature = cachedOutdoorTemperature,
+            presentUsersCount = cachedPresentUsersCount,
+            customReadings = cachedOverviewCustomReadings
+        )
+    }
+
+    /**
+     * Returns the latest cached set of favorite flow UUIDs retrieved from `GET /manager/users/user/me`.
+     *
+     * Public method.
+     *
+     * @return Set of favorite flow UUIDs, or a preview subset in Demo Mode.
+     * @example
+     * val favoriteFlowIds = repo.getFavoriteFlowIds()
+     */
+    fun getFavoriteFlowIds(): Set<String> {
+        return if (storage.isDemoMode()) {
+            setOf("demo_flow_1", "demo_flow_2")
+        } else {
+            cachedFavoriteFlowIds
+        }
+    }
 
     /**
      * Returns the latest computed average temperatures mapped by zone name.
@@ -109,11 +156,95 @@ class DeviceRepository(
                 cachedAllowedClimateClasses = response.allowedClasses.map { it.lowercase() }.toSet()
             }
             Log.d(TAG, "[DeviceRepository:_syncThermometersConfig] Loaded ${cachedThermometersConfig?.size ?: 0} thermometer configurations, ${cachedAllowedClimateClasses?.size ?: CLIMATE_CLASSES.size} allowed climate classes.")
+            DiagnosticLogManager.record("Climate", "OK: config=${cachedThermometersConfig?.size ?: 0}, classes=${cachedAllowedClimateClasses?.size ?: CLIMATE_CLASSES.size}")
         } catch (e: Exception) {
             Log.w(TAG, "[DeviceRepository:_syncThermometersConfig] Failed to fetch thermometer configuration: ${e.message}")
+            DiagnosticLogManager.record("Climate", "FAILED: ${DiagnosticLogManager.classifyException(e)}")
             if (cachedThermometersConfig == null) {
                 cachedThermometersConfig = emptyMap()
             }
+        }
+    }
+
+    /**
+     * Silently fetches the Home Overview customization configuration from the companion app.
+     * Gracefully keeps default settings if the endpoint is unavailable (e.g. older companion app).
+     *
+     * Private method.
+     *
+     * @private
+     * @param hubId Identifier of the currently selected Homey hub.
+     */
+    private suspend fun _syncOverviewConfig(hubId: String) {
+        try {
+            val companionService = HomeyCompanionApiClient.create(hubId, BuildConfig.DEBUG)
+            cachedOverviewConfig = companionService.getOverviewConfig()
+            cachedPresentUsersCount = if (cachedOverviewConfig.showPresence) {
+                cachedOverviewConfig.presentUsersCount
+            } else {
+                null
+            }
+            hasLoadedOverviewConfig = true
+            Log.d(
+                TAG,
+                "[DeviceRepository:_syncOverviewConfig] Loaded overview config: indoor=${cachedOverviewConfig.showIndoorTemp}, outdoor=${cachedOverviewConfig.showOutdoorTemp}, locks=${cachedOverviewConfig.showLocksStatus}, lights=${cachedOverviewConfig.showLightsStatus}, presence=${cachedOverviewConfig.showPresence}, presentCount=$cachedPresentUsersCount, custom=${cachedOverviewConfig.customDevices.size}"
+            )
+            DiagnosticLogManager.record("Overview", "OK: custom=${cachedOverviewConfig.customDevices.size}, presence=${cachedOverviewConfig.showPresence}")
+        } catch (e: Exception) {
+            Log.w(TAG, "[DeviceRepository:_syncOverviewConfig] Falling back to default overview config: ${e.message}")
+            DiagnosticLogManager.record("Overview", "FALLBACK: ${DiagnosticLogManager.classifyException(e)}")
+            hasLoadedOverviewConfig = true
+        }
+    }
+
+    /**
+     * Extracts formatted live readings for up to 2 configured custom overview devices
+     * directly from the already-fetched Homey device registry (zero extra HTTP calls).
+     *
+     * Private method.
+     *
+     * @private
+     * @param networkDevices Raw map of device UUID -> [DeviceDto].
+     */
+    private fun _computeOverviewCustomReadings(networkDevices: Map<String, DeviceDto>) {
+        val slots = cachedOverviewConfig.customDevices.take(2)
+        if (slots.isEmpty()) {
+            cachedOverviewCustomReadings = emptyList()
+            return
+        }
+
+        val readings = mutableListOf<HomeOverviewCustomReading>()
+        for (slot in slots) {
+            val device = networkDevices[slot.deviceId] ?: continue
+            val cap = device.capabilitiesObj?.get(slot.capabilityId) ?: continue
+            val formattedValue = HomeOverviewFormatter.formatCapabilityValue(context, slot.capabilityId, cap) ?: continue
+            val label = slot.label.trim().ifEmpty { device.name }
+            readings.add(HomeOverviewCustomReading(label = label, formattedValue = formattedValue))
+        }
+        cachedOverviewCustomReadings = readings
+    }
+
+    /**
+     * Refreshes the aggregate household presence count via the Companion App when `showPresence` is enabled.
+     *
+     * Private method.
+     *
+     * @private
+     * @param hubId Identifier of the currently selected Homey hub.
+     */
+    private suspend fun _refreshPresenceCountIfEnabled(hubId: String) {
+        if (!cachedOverviewConfig.showPresence) {
+            cachedPresentUsersCount = null
+            return
+        }
+        try {
+            val companionService = HomeyCompanionApiClient.create(hubId, BuildConfig.DEBUG)
+            val fresh = companionService.getOverviewConfig()
+            cachedOverviewConfig = fresh
+            cachedPresentUsersCount = if (fresh.showPresence) fresh.presentUsersCount else null
+            Log.d(TAG, "[DeviceRepository:_refreshPresenceCountIfEnabled] Present users count: $cachedPresentUsersCount")
+        } catch (e: Exception) {
+            Log.w(TAG, "[DeviceRepository:_refreshPresenceCountIfEnabled] Failed to refresh overview presence: ${e.message}")
         }
     }
 
@@ -244,23 +375,41 @@ class DeviceRepository(
             if (!devicesResponse.isSuccessful) {
                 val errorBody = devicesResponse.errorBody()?.string()
                 Log.e(TAG, "Devices fetch failed: HTTP ${devicesResponse.code()} - $errorBody")
+                DiagnosticLogManager.record("Devices", "FAILED: HTTP ${devicesResponse.code()}")
+                if (devicesResponse.code() == 401 && !currentHubId.isNullOrBlank()) {
+                    storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                }
                 return HomeyResult.Error(context.getString(R.string.repo_error_devices_http, devicesResponse.code()))
             }
             if (!zonesResponse.isSuccessful) {
                 val errorBody = zonesResponse.errorBody()?.string()
                 Log.e(TAG, "Zones fetch failed: HTTP ${zonesResponse.code()} - $errorBody")
+                DiagnosticLogManager.record("Zones", "FAILED: HTTP ${zonesResponse.code()}")
+                if (zonesResponse.code() == 401 && !currentHubId.isNullOrBlank()) {
+                    storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                }
                 return HomeyResult.Error(context.getString(R.string.repo_error_zones_http, zonesResponse.code()))
+            }
+
+            if (!userResponse.isSuccessful) {
+                DiagnosticLogManager.record("UserMe", "FAILED: HTTP ${userResponse.code()}")
             }
 
             val devices = devicesResponse.body() ?: emptyMap()
             val zones = zonesResponse.body() ?: emptyMap()
-            val favoritesList = userResponse.body()?.properties?.favoriteDevices ?: emptyList()
+            val userProps = userResponse.body()?.properties
+            val favoritesList = userProps?.favoriteDevices ?: emptyList()
+            val favoriteFlowsSet = userProps?.favoriteFlows?.toSet() ?: emptySet()
 
-            // Fetch thermometer classifications from companion app and compute room / home temperatures
+            // Fetch thermometer & overview configurations from companion app and compute metrics
             if (forceRefresh || cachedThermometersConfig == null) {
                 _syncThermometersConfig(currentHubId)
             }
+            if (forceRefresh || !hasLoadedOverviewConfig) {
+                _syncOverviewConfig(currentHubId)
+            }
             _computeTemperatures(devices, zones)
+            _computeOverviewCustomReadings(devices)
 
             val excludedIds = devices.values
                 .flatMap { it.settings?.deviceIds ?: emptyList() }
@@ -273,15 +422,23 @@ class DeviceRepository(
                 .map { device -> _toHomeyDevice(device, zones, favoritesList, excludedIds, globalZoneOrder) }
                 .sortedBy { it.name }
 
+            val matchedFavs = mappedDevices.count { it.isFavorite }
+            DiagnosticLogManager.record(
+                "Devices",
+                "OK: raw=${devices.size}, supported=${mappedDevices.size}, rawFavs=${favoritesList.size}, matchedFavs=$matchedFavs, rawFavFlows=${favoriteFlowsSet.size}, zones=${zones.size}"
+            )
+
             // 3. Update cache
             cachedDevices = mappedDevices
             cachedZones = zones
             cachedHubId = currentHubId
+            cachedFavoriteFlowIds = favoriteFlowsSet
             
             Log.d(TAG, "[DeviceRepository:getDevices] Fetched ${mappedDevices.size} devices from network and saved to cache.")
             HomeyResult.Success(mappedDevices)
         } catch (e: Exception) {
             Log.e(TAG, "[DeviceRepository:getDevices] Exception during getDevices: ${e.message}", e)
+            DiagnosticLogManager.record("Devices", "EXCEPTION: ${DiagnosticLogManager.classifyException(e)}")
             HomeyResult.Error(context.getString(R.string.repo_error_conn_failed, e.message ?: "Unknown error"))
         }
     }
@@ -299,6 +456,11 @@ class DeviceRepository(
         cachedIndoorTemperature = null
         cachedOutdoorTemperature = null
         cachedThermometersConfig = null
+        cachedFavoriteFlowIds = emptySet()
+        cachedOverviewConfig = HomeOverviewConfigDto()
+        hasLoadedOverviewConfig = false
+        cachedOverviewCustomReadings = emptyList()
+        cachedPresentUsersCount = null
         demoDevices = null
     }
 
@@ -393,13 +555,17 @@ class DeviceRepository(
 
             val networkDevices = response.body() ?: emptyMap()
 
-            // Update average room temperatures if cachedZones are available
+            // Update average room temperatures, custom overview readings, and presence if enabled
+            val currentHubId = storage.getSelectedHomeyId()
             cachedZones?.let { zones ->
-                val currentHubId = storage.getSelectedHomeyId()
                 if (cachedThermometersConfig == null && currentHubId != null) {
                     _syncThermometersConfig(currentHubId)
                 }
                 _computeTemperatures(networkDevices, zones)
+            }
+            _computeOverviewCustomReadings(networkDevices)
+            if (currentHubId != null) {
+                _refreshPresenceCountIfEnabled(currentHubId)
             }
 
             val updatedDevices = currentDevices.map { device ->

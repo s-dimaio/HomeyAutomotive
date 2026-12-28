@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -12,6 +13,7 @@ import com.google.gson.annotations.SerializedName
  * @property parent UUID of the parent zone, or `null` for top-level zones.
  * @property order Display order index within its parent zone.
  */
+@Keep
 data class ZoneDto(
     @SerializedName("id") val id: String,
     @SerializedName("name") val name: String,

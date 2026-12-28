@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.11.0] - 2026-12-28
+
+### Added
+- **Sectioned Home Layout (Car App API Level 8+)**: Migrated the Home tab to `SectionedItemTemplate` with dedicated `Locks` and `Lights` grid sections (`ITEM_SIZE_LARGE`) followed by an alphabetical `Flows` row section. Empty sections are completely omitted.
+- **Home Flows Support (Favorites & Dashboard)**: Added Home Flows across both API Level 8+ (`RowSection`) and legacy API Level <= 7 hosts (flat `GridTemplate` ordered `Locks -> Lights -> Flows` with matching rounded card icons).
+- **Customizable Compact Home Overview**: Moved Home Overview to the top of the Home tab (API Level 8+) as a compact headerless row with a larger centered Home icon (no alert dot), displaying indoor/outdoor temperatures, locks/lights status, server-computed household presence count, and up to 2 custom device readings. Tapping the row switches directly to the Devices tab.
+- **Smart Host Budget Allocation**: Added `MainTabRenderer.allocateHomeBudget` to enforce `ConstraintManager` limits with `Locks -> Lights -> Flows` priority while reserving up to 2 slots for Flows on mixed trimmed views (`maxItems >= 4`).
+- **Diagnostic Log Viewer (Parked Only)**: Added `DiagnosticLogManager` and `DiagnosticLogScreen` accessible from `SystemInfoScreen` for inspecting recent connection events while parked.
+- **Unit Test Coverage**: Added `HomeFlowsLogicTest` and `HomeOverviewLogicTest`.
+
+### Changed
+- **Devices Tab Cleanup (API Level 8+)**: Removed the duplicate Home Overview section from the Devices tab on API Level 8+ hosts while preserving it as fallback on API Level <= 7.
+- **Car App Library & Dependencies**: Upgraded `androidx.car.app` from `1.7.0` to `1.8.0` and `gson` from `2.10.1` to `2.11.0`.
+- **Token Redaction & ProGuard Hardening**: Extended `SanitizedHttpLogger` to redact `?token=` query parameters and hardened ProGuard rules for release builds.
+
 ## [1.10.0] - 2026-10-30
 
 ### Added

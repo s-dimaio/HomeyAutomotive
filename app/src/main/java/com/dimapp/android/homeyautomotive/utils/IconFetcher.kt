@@ -236,7 +236,8 @@ object IconFetcher {
         context: Context,
         resId: Int,
         badgeType: BadgeType = BadgeType.NONE,
-        dotColor: Int? = null
+        dotColor: Int? = null,
+        centerContent: Boolean = false
     ): CarIcon {
         val drawable = ContextCompat.getDrawable(context, resId)
             ?: throw IllegalArgumentException("Resource ID $resId not found")
@@ -247,7 +248,7 @@ object IconFetcher {
             Color.BLACK
         )
         
-        val bitmap = _drawIconOnCard(context, drawable, badgeType, dotColor)
+        val bitmap = _drawIconOnCard(context, drawable, badgeType, dotColor, centerContent)
         val iconCompat = IconCompat.createWithBitmap(bitmap)
         return CarIcon.Builder(iconCompat).build()
     }
@@ -270,7 +271,8 @@ object IconFetcher {
         context: Context,
         drawable: Drawable,
         badgeType: BadgeType = BadgeType.NONE,
-        dotColor: Int? = null
+        dotColor: Int? = null,
+        centerContent: Boolean = false
     ): Bitmap {
         // Draw any Drawable (Bitmap/Vector/SVG) onto a fixed-size software Bitmap
         val bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
@@ -280,10 +282,12 @@ object IconFetcher {
         val height = canvas.height.toFloat()
 
         // 1. Define typical Card layout
-        // No shadows or margins to maximize button space
-        val paddingOuter = 2f
+        // Transparent outer margin adds clean visual breathing room between adjacent
+        // grid cards without reducing the host's touch target area.
+        // Centered badge-free cards (e.g. Home Overview) use tighter outer padding so the icon reads larger.
+        val paddingOuter = if (centerContent) 6f else 18f
         val cardRect = RectF(paddingOuter, paddingOuter, width - paddingOuter, height - paddingOuter)
-        val cornerRadius = 40f
+        val cornerRadius = if (centerContent) 42f else 36f
         
         // 2. Prepare the paint (Flat White Apple/Metro design)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -294,12 +298,24 @@ object IconFetcher {
         canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, paint)
         
         // 4. Calculate proportional internal bounds:
-        // Position device illustration in the left ~60% of the tile (Homey mobile/web style),
-        // leaving the right ~40% reserved for status indicators (yellow dot / badge) without overlap.
-        val iconLeft = (cardRect.left + 28f).toInt()
-        val iconTop = (cardRect.top + 28f).toInt()
-        val iconRight = (cardRect.left + 166f).toInt()
-        val iconBottom = (cardRect.bottom - 28f).toInt()
+        // Centered mode uses the full card width when no badge is drawn;
+        // default mode positions device illustration in the left ~60% leaving ~40% for status badges.
+        val iconLeft: Int
+        val iconTop: Int
+        val iconRight: Int
+        val iconBottom: Int
+        if (centerContent) {
+            val innerPadding = 34f
+            iconLeft = (cardRect.left + innerPadding).toInt()
+            iconTop = (cardRect.top + innerPadding).toInt()
+            iconRight = (cardRect.right - innerPadding).toInt()
+            iconBottom = (cardRect.bottom - innerPadding).toInt()
+        } else {
+            iconLeft = (cardRect.left + 22f).toInt()
+            iconTop = (cardRect.top + 22f).toInt()
+            iconRight = (cardRect.left + cardRect.width() * 0.60f).toInt()
+            iconBottom = (cardRect.bottom - 22f).toInt()
+        }
 
         val boxWidth = iconRight - iconLeft
         val boxHeight = iconBottom - iconTop
@@ -337,10 +353,10 @@ object IconFetcher {
         if (badgeType != BadgeType.NONE) {
             if (badgeType == BadgeType.DOT_ALERT) {
                 // Homey alarm indicator badge: vibrant blue core (#0082FA) with a soft light-blue halo (#E5F2FE)
-                val haloRadius = 28f
-                val coreRadius = 14f
-                val badgeCenterX = cardRect.right - 46f
-                val badgeCenterY = cardRect.top + 46f
+                val haloRadius = 26f
+                val coreRadius = 13f
+                val badgeCenterX = cardRect.right - 42f
+                val badgeCenterY = cardRect.top + 42f
 
                 // 1. Protective white ring for clean separation from device icon
                 val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -364,9 +380,9 @@ object IconFetcher {
                 canvas.drawCircle(badgeCenterX, badgeCenterY, coreRadius, corePaint)
             } else {
                 // Action badge (Power / Lock) with enlarged touch-friendly radius & icon
-                val badgeRadius = 32f
-                val badgeCenterX = cardRect.right - 46f
-                val badgeCenterY = cardRect.top + 46f
+                val badgeRadius = 30f
+                val badgeCenterX = cardRect.right - 42f
+                val badgeCenterY = cardRect.top + 42f
 
                 // 1. White border ring for clean separation from the black icon or card background
                 val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

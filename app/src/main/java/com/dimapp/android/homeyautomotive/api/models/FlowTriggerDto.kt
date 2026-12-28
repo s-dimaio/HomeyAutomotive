@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -8,6 +9,7 @@ import com.google.gson.annotations.SerializedName
  * @property id The UUID of the flow to trigger.
  * @property isAdvanced True if the flow is an Advanced Flow, false for standard.
  */
+@Keep
 data class FlowTriggerRequestDto(
     @SerializedName("id") val id: String,
     @SerializedName("isAdvanced") val isAdvanced: Boolean = false
@@ -20,6 +22,7 @@ data class FlowTriggerRequestDto(
  * @property message Status message from the companion app.
  * @property error Error code or description if execution failed.
  */
+@Keep
 data class FlowTriggerResponseDto(
     @SerializedName("success") val success: Boolean = false,
     @SerializedName("message") val message: String? = null,

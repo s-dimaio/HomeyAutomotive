@@ -8,6 +8,7 @@ import com.dimapp.android.homeyautomotive.api.RefreshAuthRequest
 import com.dimapp.android.homeyautomotive.api.SanitizedHttpLogger
 import com.dimapp.android.homeyautomotive.api.StartAuthRequest
 import com.dimapp.android.homeyautomotive.api.CompanionToken
+import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import com.google.gson.JsonParser
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +70,14 @@ class HomeyAuthRepository(
         private val globalRefreshMutex = Mutex()
     }
 
+    /**
+     * Compact diagnostic summary from the most recent [startCompanionAuth] failure,
+     * exposed to [com.dimapp.android.homeyautomotive.screens.OAuthErrorScreen].
+     */
+    @Volatile
+    var lastAuthDiagnostic: String? = null
+        private set
+
     // ── Public Methods ─────────────────────────────────────────────────────────
     /**
      * Retrieves the Hub session token (ownerApiToken) received from the Companion App,
@@ -114,6 +123,10 @@ class HomeyAuthRepository(
 
         if (targetId.isNullOrBlank() || refreshSecret.isNullOrBlank()) {
             Log.w(TAG, "Cannot refresh Hub session: missing targetId or refreshSecret for ${SanitizedHttpLogger.maskId(targetId)}")
+            DiagnosticLogManager.record("Auth", "Refresh skipped: missing secret (hub=$targetId)")
+            if (!targetId.isNullOrBlank()) {
+                storage.setReauthRequired(targetId, true, "EXPIRED")
+            }
             return@withLock false
         }
 
@@ -125,17 +138,22 @@ class HomeyAuthRepository(
                 storage.updateHubTokens(targetId, response.session_token, response.athom_refresh_token)
                 storage.setReauthRequired(targetId, false)
                 Log.i(TAG, "Hub session token refreshed successfully for ${SanitizedHttpLogger.maskId(targetId)}.")
+                DiagnosticLogManager.record("Auth", "Refresh OK (hub=$targetId)")
                 true
             } else {
                 Log.e(TAG, "Hub session token refresh failed for ${SanitizedHttpLogger.maskId(targetId)}: invalid response payload.")
+                DiagnosticLogManager.record("Auth", "Refresh FAILED (hub=$targetId): invalid payload")
+                storage.setReauthRequired(targetId, true, "EXPIRED")
                 false
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Hub session token refresh failed for ${SanitizedHttpLogger.maskId(targetId)} with exception: ${e.message}")
-            if (e is retrofit2.HttpException && e.code() == 401) {
-                val errorBody = try { e.response()?.errorBody()?.string().orEmpty() } catch (_: Exception) { "" }
+            val errorBody = try { (e as? retrofit2.HttpException)?.response()?.errorBody()?.string().orEmpty() } catch (_: Exception) { "" }
+            val diagCode = DiagnosticLogManager.classifyException(e, errorBody)
+            DiagnosticLogManager.record("Auth", "Refresh FAILED (hub=$targetId): $diagCode")
+            Log.e(TAG, "[HomeyAuthRepository:refreshHubSessionToken] Hub session token refresh failed for ${SanitizedHttpLogger.maskId(targetId)} with exception: ${e.message} (errorBody='$errorBody')")
+            if (e is retrofit2.HttpException && (e.code() == 400 || e.code() == 401 || e.code() == 403)) {
                 val isCompanionUpdated = errorBody.contains("COMPANION_UPDATED") || errorBody.contains("REAUTH_REQUIRED")
-                Log.w(TAG, "Auth refresh rejected with HTTP 401 (isCompanionUpdated=$isCompanionUpdated) for ${SanitizedHttpLogger.maskId(targetId)}.")
+                Log.w(TAG, "[HomeyAuthRepository:refreshHubSessionToken] Auth refresh rejected with HTTP ${e.code()} (isCompanionUpdated=$isCompanionUpdated, errorBody='$errorBody') for ${SanitizedHttpLogger.maskId(targetId)}.")
                 storage.setReauthRequired(targetId, true, if (isCompanionUpdated) "COMPANION_UPDATED" else "EXPIRED")
             }
             false
@@ -183,6 +201,9 @@ class HomeyAuthRepository(
      * ```
      */
     suspend fun startCompanionAuth(homeyId: String, sessionId: String): String? {
+        lastAuthDiagnostic = null
+        val netSummary = DiagnosticLogManager.getNetworkSummary(context)
+        DiagnosticLogManager.record("Auth", "startAuth: hub=$homeyId, net=$netSummary")
         return try {
             val service = HomeyCompanionApiClient.create(
                 homeyId = homeyId,
@@ -190,9 +211,15 @@ class HomeyAuthRepository(
             )
             val response = service.startAuth(StartAuthRequest(sessionId = sessionId))
             Log.d(TAG, "Companion auth session started — authUrl received.")
+            DiagnosticLogManager.record("Auth", "startAuth OK (hub=$homeyId)")
             response.authUrl
         } catch (e: Exception) {
-            Log.e(TAG, "startCompanionAuth failed: ${e.message}", e)
+            val errorBody = try { (e as? retrofit2.HttpException)?.response()?.errorBody()?.string() } catch (_: Exception) { null }
+            val diagCode = DiagnosticLogManager.classifyException(e, errorBody)
+            val currentNet = DiagnosticLogManager.getNetworkSummary(context)
+            lastAuthDiagnostic = "$diagCode | Net: $currentNet | v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+            DiagnosticLogManager.record("Auth", "startAuth FAILED (hub=$homeyId): $diagCode | Net: $currentNet")
+            Log.e(TAG, "[HomeyAuthRepository:startCompanionAuth] startCompanionAuth failed: ${e.message} (errorBody='$errorBody')", e)
             null
         }
     }
@@ -246,14 +273,17 @@ class HomeyAuthRepository(
 
 
                     Log.d(TAG, "Companion auth complete — tokens saved for hub: ${SanitizedHttpLogger.maskId(token.homey_id)}")
+                    DiagnosticLogManager.record("Auth", "pollAuth COMPLETE (hub=${token.homey_id})")
                     PollResult.Success
                 }
                 "expired" -> {
                     Log.w(TAG, "Companion auth session expired on server.")
+                    DiagnosticLogManager.record("Auth", "pollAuth EXPIRED (hub=$homeyId)")
                     PollResult.Expired
                 }
                 "error" -> {
                     Log.e(TAG, "Companion auth session reported error status.")
+                    DiagnosticLogManager.record("Auth", "pollAuth ERROR (hub=$homeyId)")
                     PollResult.Error
                 }
                 else -> {
@@ -266,6 +296,7 @@ class HomeyAuthRepository(
             throw e // Always re-throw CancellationException in coroutines
         } catch (e: Exception) {
             Log.e(TAG, "pollCompanionAuth failed (network): ${e.message}", e)
+            DiagnosticLogManager.record("Auth", "pollAuth NetErr (hub=$homeyId): ${DiagnosticLogManager.classifyException(e)}")
             PollResult.NetworkError(e.message ?: "Unknown network error")
         }
     }

@@ -2,6 +2,7 @@ package com.dimapp.android.homeyautomotive.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.Keep
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 
@@ -43,6 +44,7 @@ private const val KEY_IS_DEMO_MODE        = "is_demo_mode"
 /**
  * Entry for a single authenticated Homey hub.
  */
+@Keep
 data class HubTokenEntry(
     @SerializedName("sessionToken") val sessionToken: String? = null,
     @SerializedName("refreshSecret") val refreshSecret: String? = null,
@@ -53,6 +55,7 @@ data class HubTokenEntry(
 )
 
 /** Possible sources for the Home tab device list. */
+@Keep
 enum class HomeSource { FAVORITES, DASHBOARD }
 
 /**

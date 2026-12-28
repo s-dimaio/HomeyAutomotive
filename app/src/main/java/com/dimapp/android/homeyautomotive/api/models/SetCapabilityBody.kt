@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -25,6 +26,7 @@ import com.google.gson.annotations.SerializedName
  * @property value The new value for the capability. Must match the capability's type.
  * @property opts Optional parameters for the operation (e.g. transactionId).
  */
+@Keep
 data class SetCapabilityBody(
     @SerializedName("value") val value: Any,
     @SerializedName("opts") val opts: Map<String, Any>? = null

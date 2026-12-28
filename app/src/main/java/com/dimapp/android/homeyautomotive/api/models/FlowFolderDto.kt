@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api.models
 
+import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 
 /**
@@ -11,6 +12,7 @@ import com.google.gson.annotations.SerializedName
  * @property title Human-readable folder title (if set by user).
  * @property name Human-readable folder name (fallback if title is absent).
  */
+@Keep
 data class FlowFolderDto(
     @SerializedName("id") val id: String,
     @SerializedName("title") val title: String? = null,

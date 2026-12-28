@@ -55,8 +55,9 @@
     <string name="main_no_locks">Nessuna serratura.</string>
     <string name="main_no_lights">Nessuna luce.</string>
     <string name="main_error_dashboard_load">Errore caricamento Dashboard: %s</string>
-    <string name="main_no_favorites">Nessun dispositivo preferito.</string>
-    <string name="main_no_dashboard_devices">Nessun dispositivo compatibile in questa dashboard.</string>
+    <string name="main_no_favorites">Nessun dispositivo o flow preferito.</string>
+    <string name="main_no_dashboard_devices">Nessun dispositivo o flow compatibile in questa dashboard.</string>
+    <string name="home_flow_grid_subtitle">Flow</string>
     <string name="device_state_unavailable">Non disponibile</string>
     <string name="device_state_on">Accesa</string>
     <string name="device_state_off">Spenta</string>
@@ -74,6 +75,16 @@
     <string name="home_overview_avg_temp">Temperatura media: %s</string>
     <string name="home_overview_temp_indoor">Int. %s</string>
     <string name="home_overview_temp_outdoor">Est. %s</string>
+    <string name="overview_presence_empty">Casa vuota</string>
+    <string name="overview_presence_single">1 in casa</string>
+    <string name="overview_presence_count">%d in casa</string>
+    <string name="overview_val_armed">Inserito</string>
+    <string name="overview_val_disarmed">Disinserito</string>
+    <string name="overview_val_partially_armed">Parziale</string>
+    <string name="overview_val_locked">Bloccata</string>
+    <string name="overview_val_unlocked">Sbloccata</string>
+    <string name="overview_val_alarm_active">In allarme</string>
+    <string name="overview_val_ok">OK</string>
     <string name="zone_lights_on_count">%d luci accese</string>
     <string name="zone_lights_on_single">1 luce accesa</string>
     <string name="zone_lights_off">Tutte le luci spente</string>
@@ -113,6 +124,12 @@
     <string name="info_app_version_value">%1$s (%2$d)</string>
     <string name="info_privacy_policy_title">Informativa sulla Privacy</string>
     <string name="info_privacy_policy_url">https://s-dimaio.github.io/HomeyAutomotive/privacy.html</string>
+    <string name="info_diagnostic_log_title">Registro Diagnostico</string>
+    <string name="info_diagnostic_log_subtitle">Visualizza gli ultimi eventi di connessione (solo da fermo)</string>
+    <string name="diag_screen_title">Registro Diagnostico</string>
+    <string name="diag_screen_empty">Nessun evento diagnostico registrato.</string>
+    <string name="diag_action_refresh">Aggiorna</string>
+    <string name="diag_action_clear">Cancella</string>
 
     <!-- OAuthSignInScreen -->
     <string name="homey_companion_app_name">Android Automotive</string>
@@ -245,4 +262,14 @@
     <string name="auth_reauth_companion_updated_desc">La Companion App è stata aggiornata. Tocca qui per riconnettere l\'hub.</string>
     <string name="auth_reauth_expired_title">Sessione scaduta</string>
     <string name="auth_reauth_expired_desc">Tocca qui per accedere nuovamente e ripristinare il controllo.</string>
+
+    <!-- Compact Grid Item Strings (Home Tab) -->
+    <string name="auth_reauth_grid_title">Riconnetti</string>
+    <string name="auth_reauth_grid_updated_title">Aggiorna</string>
+    <string name="auth_reauth_grid_desc">Tocca qui</string>
+    <string name="main_error_grid_title">Errore</string>
+    <string name="main_error_grid_desc">Riprova</string>
+    <string name="home_section_locks">Serrature</string>
+    <string name="home_section_lights">Luci</string>
+    <string name="home_section_flows">Flows</string>
 </resources>

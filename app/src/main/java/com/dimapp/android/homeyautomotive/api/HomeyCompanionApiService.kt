@@ -1,6 +1,9 @@
 package com.dimapp.android.homeyautomotive.api
 
+import androidx.annotation.Keep
+import com.dimapp.android.homeyautomotive.api.models.DashboardDto
 import com.google.gson.annotations.SerializedName
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -14,8 +17,9 @@ import retrofit2.http.Query
  * @property sessionId A 64-character hex string generated with [java.security.SecureRandom]
  *                     by the AAOS app. Used as a unique, unguessable session identifier.
  */
+@Keep
 data class StartAuthRequest(
-    @SerializedName("sessionId") val sessionId: String
+    @field:SerializedName("sessionId") val sessionId: String
 )
 
 /**
@@ -24,8 +28,9 @@ data class StartAuthRequest(
  * @property authUrl The Athom authorization URL (with `redirect_uri=callback.athom.com/...`)
  *                   to be displayed as a QR code on the car screen.
  */
+@Keep
 data class StartAuthResponse(
-    @SerializedName("authUrl") val authUrl: String
+    @field:SerializedName("authUrl") val authUrl: String
 )
 
 /**
@@ -34,24 +39,27 @@ data class StartAuthResponse(
  * @property status   Current session state: `"pending"`, `"complete"`, or `"expired"`.
  * @property token    Token payload, present only when [status] is `"complete"`.
  */
+@Keep
 data class PollAuthResponse(
-    @SerializedName("status") val status: String,
-    @SerializedName("token") val token: CompanionToken? = null,
+    @field:SerializedName("status") val status: String,
+    @field:SerializedName("token") val token: CompanionToken? = null,
 )
 
 /**
  * Geographical coordinates of the Homey hub.
  */
+@Keep
 data class HomeLocationDto(
-    @SerializedName("latitude") val latitude: Double,
-    @SerializedName("longitude") val longitude: Double
+    @field:SerializedName("latitude") val latitude: Double,
+    @field:SerializedName("longitude") val longitude: Double
 )
 
 /**
  * Barrier device IDs configured for near-home proximity notifications.
  */
+@Keep
 data class GeofenceConfigDto(
-    @SerializedName("deviceIds") val deviceIds: List<String> = emptyList()
+    @field:SerializedName("deviceIds") val deviceIds: List<String> = emptyList()
 )
 
 /**
@@ -59,8 +67,9 @@ data class GeofenceConfigDto(
  *
  * @property transition The geofence transition type: `"enter"` or `"exit"`.
  */
+@Keep
 data class GeofenceEventRequest(
-    @SerializedName("transition") val transition: String
+    @field:SerializedName("transition") val transition: String
 )
 
 /**
@@ -69,9 +78,10 @@ data class GeofenceEventRequest(
  * @property success Whether the flow card was successfully fired on Homey Pro.
  * @property triggered The identifier of the triggered flow card (e.g. `"geofence_enter"`).
  */
+@Keep
 data class GeofenceEventResponse(
-    @SerializedName("success") val success: Boolean,
-    @SerializedName("triggered") val triggered: String? = null
+    @field:SerializedName("success") val success: Boolean,
+    @field:SerializedName("triggered") val triggered: String? = null
 )
 
 /**
@@ -81,9 +91,50 @@ data class GeofenceEventResponse(
  * @property config Map of device UUID to mode ("indoor", "outdoor", "ignored").
  * @property allowedClasses List of allowed device classes for climate temperature calculation.
  */
+@Keep
 data class ThermometersConfigDto(
-    @SerializedName("config") val config: Map<String, String> = emptyMap(),
-    @SerializedName("allowed_classes") val allowedClasses: List<String>? = null
+    @field:SerializedName("config") val config: Map<String, String> = emptyMap(),
+    @field:SerializedName("allowed_classes") val allowedClasses: List<String>? = null
+)
+
+/**
+ * Single custom device slot configured for the Home Overview row.
+ *
+ * Public data class.
+ *
+ * @property deviceId Homey device UUID to read from the already-fetched device registry.
+ * @property capabilityId Capability identifier to display (e.g. `"homealarm_state"`, `"measure_power"`).
+ * @property label Optional short display label overriding the device name.
+ */
+@Keep
+data class HomeOverviewCustomDeviceDto(
+    @field:SerializedName("deviceId") val deviceId: String = "",
+    @field:SerializedName("capabilityId") val capabilityId: String = "",
+    @field:SerializedName("label") val label: String = ""
+)
+
+/**
+ * Configuration returned by `GET /overview` from the Homey AAOS Companion App.
+ *
+ * Public data class.
+ *
+ * @property showIndoorTemp Whether to display average indoor temperature.
+ * @property showOutdoorTemp Whether to display average outdoor temperature.
+ * @property showLocksStatus Whether to display global locks/barriers status.
+ * @property showLightsStatus Whether to display global lights status.
+ * @property showPresence Whether to display household presence count.
+ * @property customDevices Up to 2 custom device slots to display in the overview row.
+ * @property presentUsersCount Aggregate number of present users computed server-side by the Companion App (only when [showPresence] is `true`).
+ */
+@Keep
+data class HomeOverviewConfigDto(
+    @field:SerializedName("showIndoorTemp") val showIndoorTemp: Boolean = true,
+    @field:SerializedName("showOutdoorTemp") val showOutdoorTemp: Boolean = true,
+    @field:SerializedName("showLocksStatus") val showLocksStatus: Boolean = true,
+    @field:SerializedName("showLightsStatus") val showLightsStatus: Boolean = true,
+    @field:SerializedName("showPresence") val showPresence: Boolean = false,
+    @field:SerializedName("customDevices") val customDevices: List<HomeOverviewCustomDeviceDto> = emptyList(),
+    @field:SerializedName("presentUsersCount") val presentUsersCount: Int? = null
 )
 
 
@@ -101,32 +152,35 @@ data class ThermometersConfigDto(
  * @property user                The user profile payload.
  * @property location            Geographical coordinates of the Homey hub.
  */
+@Keep
 data class CompanionToken(
-    @SerializedName("session_token") val session_token: String,
-    @SerializedName("homey_id") val homey_id: String?,
-    @SerializedName("homey_name") val homey_name: String?,
-    @SerializedName("homey_api_url") val homey_api_url: String?,
-    @SerializedName("athom_refresh_token") val athom_refresh_token: String?,
-    @SerializedName("user") val user: UserPayload?,
-    @SerializedName("location") val location: HomeLocationDto? = null
+    @field:SerializedName("session_token") val session_token: String,
+    @field:SerializedName("homey_id") val homey_id: String?,
+    @field:SerializedName("homey_name") val homey_name: String?,
+    @field:SerializedName("homey_api_url") val homey_api_url: String?,
+    @field:SerializedName("athom_refresh_token") val athom_refresh_token: String?,
+    @field:SerializedName("user") val user: UserPayload?,
+    @field:SerializedName("location") val location: HomeLocationDto? = null
 )
 
 /**
  * User profile payload from the companion app.
  */
+@Keep
 data class UserPayload(
-    @SerializedName("id") val id: String?,
-    @SerializedName("name") val name: String?,
-    @SerializedName("email") val email: String?
+    @field:SerializedName("id") val id: String?,
+    @field:SerializedName("name") val name: String?,
+    @field:SerializedName("email") val email: String?
 )
 
 /**
  * Generic Homey hub payload used locally to represent saved hubs.
  */
+@Keep
 data class HomeyPayload(
-    @SerializedName("id") val id: String,
-    @SerializedName("name") val name: String,
-    @SerializedName("api_url") val api_url: String
+    @field:SerializedName("id") val id: String,
+    @field:SerializedName("name") val name: String,
+    @field:SerializedName("api_url") val api_url: String
 )
 
 /**
@@ -134,8 +188,9 @@ data class HomeyPayload(
  *
  * @property athom_refresh_token The refresh token obtained previously from the Athom Cloud.
  */
+@Keep
 data class RefreshAuthRequest(
-    @SerializedName("athom_refresh_token") val athom_refresh_token: String
+    @field:SerializedName("athom_refresh_token") val athom_refresh_token: String
 )
 
 /**
@@ -144,9 +199,10 @@ data class RefreshAuthRequest(
  * @property session_token The new owner API token for the Hub.
  * @property athom_refresh_token The new refresh token to use for the next rotation.
  */
+@Keep
 data class RefreshAuthResponse(
-    @SerializedName("session_token") val session_token: String,
-    @SerializedName("athom_refresh_token") val athom_refresh_token: String
+    @field:SerializedName("session_token") val session_token: String,
+    @field:SerializedName("athom_refresh_token") val athom_refresh_token: String
 )
 
 // ── Retrofit Service ──────────────────────────────────────────────────────────
@@ -238,4 +294,22 @@ interface HomeyCompanionApiService {
      */
     @GET("thermometers")
     suspend fun getThermometersConfig(): ThermometersConfigDto
+
+    /**
+     * Retrieves the Home Overview customization configuration.
+     *
+     * @public
+     * @return [HomeOverviewConfigDto] describing visible metrics and up to 2 custom device slots.
+     */
+    @GET("overview")
+    suspend fun getOverviewConfig(): HomeOverviewConfigDto
+
+    /**
+     * Retrieves all custom virtual dashboards configured on the Homey Companion App.
+     *
+     * @public
+     * @return [Response] containing map of dashboard ID -> [DashboardDto].
+     */
+    @GET("dashboards")
+    suspend fun getDashboards(): Response<Map<String, DashboardDto>>
 }

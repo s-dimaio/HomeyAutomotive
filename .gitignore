@@ -21,12 +21,27 @@ local.properties
 *.keystore
 *.pk8
 *.pem
+.env
+.env.*
+env.json
+keystore.properties
+google-services.json
 
-# Build Outputs
+# Build Outputs & Release Artifacts
 *.apk
 *.apks
 *.aab
 *.aar
+*.img
+app/release/
+mapping.txt
+
+# Logs, Backups & Traffic Dumps
+*.log
+*.bck
+bck/
+*.pcap
+*.mitm
 
 # System & IDEs
 .DS_Store

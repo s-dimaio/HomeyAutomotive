@@ -1,5 +1,6 @@
 package com.dimapp.android.homeyautomotive.api
 
+import android.util.Log
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -137,10 +138,25 @@ object HomeyCompanionApiClient {
                     null
                 }
                 val token = tokenProvider?.invoke(hubId)
-                if (!isAuthEndpoint && !token.isNullOrBlank() && request.header("Authorization") == null) {
-                    requestBuilder.header("Authorization", "Bearer $token")
+                if (!isAuthEndpoint && !token.isNullOrBlank()) {
+                    if (request.header("Authorization") == null) {
+                        requestBuilder.header("Authorization", "Bearer $token")
+                    }
+                    val urlWithToken = request.url.newBuilder()
+                        .setQueryParameter("token", token)
+                        .build()
+                    requestBuilder.url(urlWithToken)
                 }
                 chain.proceed(requestBuilder.build())
+            }
+            .addInterceptor { chain ->
+                val request = chain.request()
+                val response = chain.proceed(request)
+                if (!response.isSuccessful) {
+                    val peekBody = try { response.peekBody(2048).string() } catch (_: Exception) { "<unavailable>" }
+                    Log.e("HomeyCompanionApiClient", "[HomeyCompanionApiClient:intercept] [${request.method}] ${request.url.encodedPath} failed with HTTP ${response.code}: ${SanitizedHttpLogger.sanitize(peekBody)}")
+                }
+                response
             }
 
         if (debug) {

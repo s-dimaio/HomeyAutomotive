@@ -20,15 +20,18 @@ import com.dimapp.android.homeyautomotive.storage.TokenStorage
  * [LongMessageTemplate] supports unlimited scrollable text and up to 2 actions —
  * perfect for displaying a structured list of error causes without truncation.
  *
- * @param carContext      The [CarContext].
+ * @param carContext       The [CarContext].
+ * @param homeyId          The Homey ID entered by the user (displayed in clear text for verification).
  * @param isSessionExpired If true, shows the session expired message instead of the general
  *                         connection error.
+ * @param diagnosticInfo   Optional compact diagnostic summary (error classification, network state, app version).
  * @param onRetry          Callback invoked when the user taps the Retry action.
  */
 class OAuthErrorScreen(
     carContext: CarContext,
     private val homeyId: String,
     private val isSessionExpired: Boolean = false,
+    private val diagnosticInfo: String? = null,
     private val onRetry: () -> Unit
 ) : Screen(carContext) {
 
@@ -41,11 +44,13 @@ class OAuthErrorScreen(
             carContext.getString(R.string.oauth_sign_in_error_title)
         }
 
+        val diagSuffix = if (!diagnosticInfo.isNullOrBlank()) "\nDiag: $diagnosticInfo" else ""
+
         val message = if (isSessionExpired) {
-            carContext.getString(R.string.oauth_sign_in_session_expired_message) + "\n\nHomey ID: $homeyId"
+            carContext.getString(R.string.oauth_sign_in_session_expired_message) + "\n\nHomey ID: $homeyId$diagSuffix"
         } else {
             carContext.getString(R.string.oauth_sign_in_error, companionName) +
-                "\n\nHomey ID: $homeyId"
+                "\n\nHomey ID: $homeyId$diagSuffix"
         }
 
         return LongMessageTemplate.Builder(message)

@@ -23,11 +23,14 @@ import androidx.lifecycle.LifecycleOwner
 import com.dimapp.android.homeyautomotive.R
 import com.dimapp.android.homeyautomotive.api.models.FlowDto
 import com.dimapp.android.homeyautomotive.core.DependencyManager
+import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.geofence.GeofenceManager
 import com.dimapp.android.homeyautomotive.repository.models.HomeyDevice
 import com.dimapp.android.homeyautomotive.repository.DeviceRepository
 import com.dimapp.android.homeyautomotive.repository.DashboardRepository
 import com.dimapp.android.homeyautomotive.repository.FlowRepository
+import com.dimapp.android.homeyautomotive.repository.HomeyDashboardContent
+import com.dimapp.android.homeyautomotive.repository.models.HomeOverviewSnapshot
 import com.dimapp.android.homeyautomotive.repository.models.HomeyResult
 import com.dimapp.android.homeyautomotive.storage.HomeSource
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
@@ -42,6 +45,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private const val TAG = "MainTabScreen"
 
@@ -67,8 +71,8 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
     private var triggeringFlowId: String? = null
     private var flowsLoadJob: Job? = null
 
-    /** Cache: dashboardId -> Set of device IDs belonging to that dashboard. Populated on load. */
-    private val dashboardDeviceIdsCache = mutableMapOf<String, Set<String>>()
+    /** Cache: dashboardId -> [HomeyDashboardContent] (device IDs + flow IDs). Populated on load. */
+    private val dashboardContentCache = mutableMapOf<String, HomeyDashboardContent>()
 
     private var activeTabId: String = "tab_home"
     private var syncJob: Job? = null
@@ -80,6 +84,7 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
     private var lastActiveHubId: String? = null
     private var lastAvgIndoorTemp: Double? = null
     private var lastAvgOutdoorTemp: Double? = null
+    private var lastOverviewSnapshot: HomeOverviewSnapshot? = null
 
     /** Helper for icon caching and async downloading. */
     private val iconManager = MainTabIconManager(
@@ -231,7 +236,7 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
             }
         }
 
-        if (storage.isReauthRequired()) {
+        if (storage.isReauthRequired() || errorMessage?.contains("401") == true) {
             val isCompanionUpdated = storage.getReauthReason() == "COMPANION_UPDATED"
             return if (activeTabId == "tab_home") {
                 renderer.buildHomeGridReauthTemplate(isCompanionUpdated) { _navigateToReauth() }
@@ -254,7 +259,8 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                 devices = devices,
                 zoneTemperatures = deviceRepository.getZoneTemperatures(),
                 avgIndoorTemperature = deviceRepository.getAverageIndoorTemperature(),
-                avgOutdoorTemperature = deviceRepository.getAverageOutdoorTemperature()
+                avgOutdoorTemperature = deviceRepository.getAverageOutdoorTemperature(),
+                overviewSnapshot = deviceRepository.getHomeOverviewSnapshot()
             )
             "tab_flows" -> {
                 if (isFlowsLoading && flows.isEmpty()) {
@@ -317,9 +323,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
             lastDashboardId = dashboardId
             lastActiveHubId = hubId
 
+            DiagnosticLogManager.record(
+                "Load",
+                "hub=$hubId, src=$source, dash=${dashboardId ?: "none"}, force=$force, net=${DiagnosticLogManager.getNetworkSummary(carContext)}"
+            )
+
             // INVALIDATE CACHE for the specific dashboard to force a fresh fetch from the companion app.
             // This is critical for the "Virtual Dashboard" which has a static ID but dynamic content.
-            dashboardId?.let { dashboardDeviceIdsCache.remove(it) }
+            dashboardId?.let { dashboardContentCache.remove(it) }
 
             // Silently synchronize home location and ensure geofence is registered (only if already configured)
             if (!storage.isDemoMode() && storage.getHomeLocation(hubId) != null) {
@@ -342,7 +353,7 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
             // If force is true, we bypass the repository caches.
             val devicesDeferred = async { deviceRepository.getDevices(forceRefresh = force) }
             val dashboardDeferred = if (source == HomeSource.DASHBOARD && dashboardId != null) {
-                async { dashboardRepository.getDashboardDeviceIds(dashboardId) }
+                async { dashboardRepository.getDashboardContent(dashboardId) }
             } else null
             val flowsDeferred = async { flowRepository.getTriggerableFlows(forceRefresh = force) }
 
@@ -370,11 +381,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                     if (dashboardDeferred != null && dashboardId != null) {
                         when (val dashResult = dashboardDeferred.await()) {
                             is HomeyResult.Success -> {
-                                dashboardDeviceIdsCache[dashboardId] = dashResult.data
-                                Log.d(TAG, "_loadDevices: prefetched ${dashResult.data.size} dashboard IDs")
+                                dashboardContentCache[dashboardId] = dashResult.data
+                                Log.d(
+                                    TAG,
+                                    "[MainTabScreen:_loadDevices] Prefetched dashboard content: devices=${dashResult.data.deviceIds.size}, flows=${dashResult.data.flowIds.size}"
+                                )
                             }
                             is HomeyResult.Error -> {
-                                Log.w(TAG, "_loadDevices: error prefetching dashboard -> ${dashResult.message}")
+                                Log.w(TAG, "[MainTabScreen:_loadDevices] Error prefetching dashboard: ${dashResult.message}")
                             }
                         }
                     }
@@ -392,8 +406,15 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                 }
                 is HomeyResult.Error -> {
                     Log.e(TAG, "_loadDevices: error=${result.message}")
-                    // Only show formal error screen if we are not in silent mode OR if we have no devices
-                    if (!silent || devices.isEmpty()) {
+                    val isAuthError = result.message.contains("401") || storage.isReauthRequired()
+                    if (isAuthError) {
+                        val currentHub = storage.getSelectedHomeyId()
+                        if (!currentHub.isNullOrBlank() && !storage.isReauthRequired(currentHub)) {
+                            storage.setReauthRequired(currentHub, true, "EXPIRED")
+                        }
+                    }
+                    // Only show formal error screen if we are not in silent mode OR if we have no devices OR if it's an auth error
+                    if (!silent || devices.isEmpty() || isAuthError) {
                         errorMessage = result.message
                         isLoading = false
                         invalidate()
@@ -434,10 +455,12 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                     }
                     val currentAvgIndoor = deviceRepository.getAverageIndoorTemperature()
                     val currentAvgOutdoor = deviceRepository.getAverageOutdoorTemperature()
-                    if (currentAvgIndoor != lastAvgIndoorTemp || currentAvgOutdoor != lastAvgOutdoorTemp) {
+                    val currentOverview = deviceRepository.getHomeOverviewSnapshot()
+                    if (currentAvgIndoor != lastAvgIndoorTemp || currentAvgOutdoor != lastAvgOutdoorTemp || currentOverview != lastOverviewSnapshot) {
                         hasChanges = true
                         lastAvgIndoorTemp = currentAvgIndoor
                         lastAvgOutdoorTemp = currentAvgOutdoor
+                        lastOverviewSnapshot = currentOverview
                     }
                     if (hasChanges) {
                         Log.d(TAG, "[MainTabScreen:_syncActiveTabDevices] State changes detected, invalidating UI.")
@@ -481,6 +504,9 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
         if (needsReload) {
             if (configChanged) {
                 flowRepository.invalidateCache()
+                if (hubChanged) {
+                    dashboardContentCache.clear()
+                }
             }
             // Show a loading spinner (not silent) if the list is empty OR if the hub changed
             val isSilent = devices.isNotEmpty() && !hubChanged
@@ -530,27 +556,34 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     /**
-     * Fetches IDs for the specified dashboard.
-     * This function sets [isFetchingDashboard] to avoid overlapping multiple calls.
+     * Fetches device and flow IDs for the specified virtual dashboard.
+     * Sets [isFetchingDashboard] to avoid overlapping requests.
+     *
+     * Private method.
      *
      * @private
-     * @param dashboardId UUID of the target Homey dashboard.
+     * @param dashboardId UUID of the target Homey virtual dashboard.
+     * @example
+     * _prefetchDashboardContent("virtual-aaos-home")
      */
-    private fun _prefetchDashboardDeviceIds(dashboardId: String) {
-        if (dashboardDeviceIdsCache.containsKey(dashboardId) || isFetchingDashboard) return
+    private fun _prefetchDashboardContent(dashboardId: String) {
+        if (dashboardContentCache.containsKey(dashboardId) || isFetchingDashboard) return
 
         isFetchingDashboard = true
-        
+
         scope.launch {
-            when (val result = dashboardRepository.getDashboardDeviceIds(dashboardId)) {
+            when (val result = dashboardRepository.getDashboardContent(dashboardId)) {
                 is HomeyResult.Success -> {
-                    dashboardDeviceIdsCache[dashboardId] = result.data
-                    Log.d(TAG, "_prefetchDashboardDeviceIds: cached ${dashboardDeviceIdsCache[dashboardId]?.size} IDs for dashboard $dashboardId")
+                    dashboardContentCache[dashboardId] = result.data
+                    Log.d(
+                        TAG,
+                        "[MainTabScreen:_prefetchDashboardContent] Cached devices=${result.data.deviceIds.size}, flows=${result.data.flowIds.size} for dashboard $dashboardId"
+                    )
                     isFetchingDashboard = false
                     invalidate()
                 }
                 is HomeyResult.Error -> {
-                    Log.w(TAG, "_prefetchDashboardDeviceIds: error=${result.message}")
+                    Log.w(TAG, "[MainTabScreen:_prefetchDashboardContent] Error=${result.message}")
                     errorMessage = carContext.getString(R.string.main_error_dashboard_load, result.message)
                     isFetchingDashboard = false
                     invalidate()
@@ -677,10 +710,12 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
 
                     val currentAvgIndoor = deviceRepository.getAverageIndoorTemperature()
                     val currentAvgOutdoor = deviceRepository.getAverageOutdoorTemperature()
-                    if (currentAvgIndoor != lastAvgIndoorTemp || currentAvgOutdoor != lastAvgOutdoorTemp) {
+                    val currentOverview = deviceRepository.getHomeOverviewSnapshot()
+                    if (currentAvgIndoor != lastAvgIndoorTemp || currentAvgOutdoor != lastAvgOutdoorTemp || currentOverview != lastOverviewSnapshot) {
                         isChanged = true
                         lastAvgIndoorTemp = currentAvgIndoor
                         lastAvgOutdoorTemp = currentAvgOutdoor
+                        lastOverviewSnapshot = currentOverview
                     }
 
                     if (isChanged) {
@@ -730,10 +765,10 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
         val source = storage.getHomeSource()
         val dashboardId = storage.getHomeDashboardId()
 
-        // Lazy-load dashboard devices if needed
+        // Lazy-load dashboard content (devices + flows) if needed
         if (source == HomeSource.DASHBOARD && dashboardId != null) {
-            if (!dashboardDeviceIdsCache.containsKey(dashboardId)) {
-                _prefetchDashboardDeviceIds(dashboardId)
+            if (!dashboardContentCache.containsKey(dashboardId)) {
+                _prefetchDashboardContent(dashboardId)
                 return renderer.buildHomeGridLoadingTemplate()
             }
         }
@@ -747,12 +782,57 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
 
         return renderer.buildHomeGrid(
             devices = homeDevices,
-            isDashboard = (source == HomeSource.DASHBOARD)
+            isDashboard = (source == HomeSource.DASHBOARD),
+            homeFlows = _getHomeFlows(),
+            triggeringFlowId = triggeringFlowId,
+            onTriggerFlowRequested = { flow -> _triggerFlow(flow) },
+            allDevicesForOverview = devices,
+            overviewSnapshot = deviceRepository.getHomeOverviewSnapshot(),
+            onOverviewClicked = {
+                activeTabId = "tab_devices"
+                _syncActiveTabDevices()
+                invalidate()
+            }
         )
     }
 
+    /**
+     * Returns the alphabetically sorted list of flows to display on the Home tab
+     * (both API 8+ [androidx.car.app.model.RowSection] and API <= 7 [GridTemplate]).
+     *
+     * - When [HomeSource.FAVORITES] is active, uses `properties.favoriteFlows` cached in [deviceRepository].
+     * - When [HomeSource.DASHBOARD] is active, uses `flows_custom` IDs cached in [dashboardContentCache].
+     * - Only manually triggerable, enabled, non-broken flows present in [flows] are returned.
+     *
+     * Private method.
+     *
+     * @private
+     * @return Alphabetically sorted list of [FlowDto] items for the Home tab.
+     * @example
+     * val homeFlows = _getHomeFlows()
+     */
+    private fun _getHomeFlows(): List<FlowDto> {
+        val source = storage.getHomeSource()
+        val allowedIds = if (source == HomeSource.DASHBOARD) {
+            val dashboardId = storage.getHomeDashboardId()
+            if (dashboardId != null) _dashboardFlowIds(dashboardId) else emptySet()
+        } else {
+            deviceRepository.getFavoriteFlowIds()
+        }
+
+        if (allowedIds.isEmpty()) return emptyList()
+
+        return flows
+            .filter { flow -> flow.id in allowedIds }
+            .sortedBy { flow -> flow.name.lowercase(Locale.getDefault()) }
+    }
+
     private fun _dashboardDeviceIds(dashboardId: String): Set<String> {
-        return dashboardDeviceIdsCache[dashboardId] ?: emptySet()
+        return dashboardContentCache[dashboardId]?.deviceIds ?: emptySet()
+    }
+
+    private fun _dashboardFlowIds(dashboardId: String): Set<String> {
+        return dashboardContentCache[dashboardId]?.flowIds ?: emptySet()
     }
 
     /**
