@@ -21,6 +21,19 @@ class NotifActionReceiver : BroadcastReceiver() {
 
     private val TAG = "NotifActionReceiver"
 
+    /**
+     * Handles notification action button clicks (`"open"` or `"close"`) and executes
+     * the corresponding Homey capability toggle asynchronously.
+     *
+     * @public
+     * @param context Application context.
+     * @param intent Broadcast intent containing `op`, `deviceIds`, `capabilityIds`, `deviceName`, and `notifId`.
+     * @example
+     * ```kotlin
+     * // Invoked by Android BroadcastReceiver framework when a notification action is tapped.
+     * receiver.onReceive(context, intent)
+     * ```
+     */
     override fun onReceive(context: Context, intent: Intent) {
         val op = intent.getStringExtra("op") ?: return // "open" or "close"
         val deviceIds = intent.getStringExtra("deviceIds") ?: return
@@ -72,6 +85,18 @@ class NotifActionReceiver : BroadcastReceiver() {
 
     // ── Private Methods ──────────────────────────────────────────────────────────────
 
+    /**
+     * Posts a short auto-dismissing feedback notification confirming the outcome of the action.
+     *
+     * @private
+     * @param context Application context.
+     * @param nm [NotificationManagerCompat] instance.
+     * @param message Localized confirmation or failure text.
+     * @example
+     * ```kotlin
+     * _postFeedbackNotification(context, nm, "Gate ✓")
+     * ```
+     */
     private fun _postFeedbackNotification(
         context: Context,
         nm: NotificationManagerCompat,

@@ -43,6 +43,16 @@ class PermissionScreen(carContext: CarContext) : Screen(carContext) {
         })
     }
 
+    /**
+     * Builds the [LongMessageTemplate] presenting the prominent disclosure and consent actions.
+     *
+     * @public
+     * @return Configured [LongMessageTemplate] for the active permission step.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
+     */
     override fun onGetTemplate(): Template {
         val builder = LongMessageTemplate.Builder(messageText)
             .setTitle(carContext.getString(R.string.permission_screen_title))
@@ -98,11 +108,15 @@ class PermissionScreen(carContext: CarContext) : Screen(carContext) {
     /**
      * Handles permission requests according to the active onboarding step.
      *
-     * In step 0, requests ACCESS_FINE_LOCATION and POST_NOTIFICATIONS (Android 13+).
-     * In step 1, requests ACCESS_BACKGROUND_LOCATION (Android 10+). If declined,
+     * In step 0, requests `ACCESS_FINE_LOCATION` and `POST_NOTIFICATIONS` (Android 13+).
+     * In step 1, requests `ACCESS_BACKGROUND_LOCATION` (Android 10+). If declined,
      * gracefully degrades to foreground-only geofencing with an explanatory message.
      *
      * @private
+     * @example
+     * ```kotlin
+     * _requestPermissionsForCurrentStep()
+     * ```
      */
     private fun _requestPermissionsForCurrentStep() {
         if (step == 0) {
@@ -169,6 +183,10 @@ class PermissionScreen(carContext: CarContext) : Screen(carContext) {
      * Immediately fetches coordinates from the companion app and registers the geofence.
      *
      * @private
+     * @example
+     * ```kotlin
+     * _fetchCoordinatesAndRegisterGeofence()
+     * ```
      */
     private fun _fetchCoordinatesAndRegisterGeofence() {
         scope.launch {

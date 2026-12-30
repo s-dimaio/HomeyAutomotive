@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.Header
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
 import androidx.car.app.model.signin.QRCodeSignInMethod
@@ -13,10 +12,10 @@ import androidx.car.app.model.signin.SignInTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.dimapp.android.homeyautomotive.R
+import com.dimapp.android.homeyautomotive.api.SanitizedHttpLogger
 import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
 import com.dimapp.android.homeyautomotive.auth.PollResult
 import com.dimapp.android.homeyautomotive.core.DependencyManager
-import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,12 +74,10 @@ class OAuthSignInScreen(
     private enum class State {
         SETUP,
         LOADING,
-        SHOWING_QR,
-        AUTHORIZING
+        SHOWING_QR
     }
 
     private val authRepo = DependencyManager.getAuthRepository(carContext)
-    private val storage = DependencyManager.getTokenStorage(carContext)
     private val scope        = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var pollJob: Job?    = null
     private var timeoutJob: Job? = null
@@ -112,13 +109,17 @@ class OAuthSignInScreen(
     /**
      * Builds the [SignInTemplate] based on the current [State].
      *
+     * @public
      * @return The [Template] appropriate for the current state.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
      */
     override fun onGetTemplate(): Template {
         return when (state) {
             State.SETUP, State.LOADING -> _buildLoadingTemplate()
             State.SHOWING_QR -> _buildQrTemplate()
-            State.AUTHORIZING -> _buildAuthorizingTemplate()
         }
     }
 
@@ -136,7 +137,7 @@ class OAuthSignInScreen(
     private fun _onScreenReady() {
         if (isAuthStarted) {
             // Resume polling if the screen comes back from the background
-            if (state == State.SHOWING_QR || state == State.AUTHORIZING) {
+            if (state == State.SHOWING_QR) {
                 _startPolling(targetHomeyId)
             }
             return
@@ -160,10 +161,10 @@ class OAuthSignInScreen(
         invalidate()
 
         scope.launch {
-            Log.d(TAG, "Starting companion auth session (homeyId=${homeyId.take(6)}...).")
+            Log.d(TAG, "[OAuthSignInScreen:_startAuthSession] Starting companion auth session (homeyId=${SanitizedHttpLogger.maskId(homeyId)}).")
             val url = authRepo.startCompanionAuth(homeyId = homeyId, sessionId = sessionId)
             if (url.isNullOrBlank()) {
-                Log.e(TAG, "startCompanionAuth returned null or empty URL.")
+                Log.e(TAG, "[OAuthSignInScreen:_startAuthSession] startCompanionAuth returned null or empty URL.")
                 _showError(isExpired = false)
             } else {
                 authUrl = url
@@ -175,6 +176,16 @@ class OAuthSignInScreen(
         }
     }
 
+    /**
+     * Pushes [OAuthErrorScreen] displaying either the session-expired notice or connection diagnostics.
+     *
+     * @private
+     * @param isExpired `true` when the QR session expired, `false` on general connection/auth error.
+     * @example
+     * ```kotlin
+     * _showError(isExpired = true)
+     * ```
+     */
     private fun _showError(isExpired: Boolean) {
         screenManager.push(
             OAuthErrorScreen(
@@ -280,7 +291,7 @@ class OAuthSignInScreen(
      * @private
      */
     private fun _refreshSession() {
-        Log.d(TAG, "Refreshing QR session for homeyId=${targetHomeyId.take(6)}...")
+        Log.d(TAG, "[OAuthSignInScreen:_refreshSession] Refreshing QR session for homeyId=${SanitizedHttpLogger.maskId(targetHomeyId)}.")
         isAuthStarted = false
         _startAuthSession(targetHomeyId)
     }
@@ -343,28 +354,17 @@ class OAuthSignInScreen(
     }
 
     /**
-     * Builds a [SignInTemplate] shown while the token exchange is in progress.
-     *
-     * @private
-     * @return [Template] showing the "Authorizing — please wait" message.
-     */
-    private fun _buildAuthorizingTemplate(): Template =
-        SignInTemplate.Builder(QRCodeSignInMethod(Uri.parse(authUrl.ifBlank { "https://homey.app" })))
-            .setTitle(carContext.getString(R.string.oauth_sign_in_title))
-            .setHeaderAction(if (isAddingHub) Action.BACK else Action.APP_ICON)
-            .setInstructions(carContext.getString(R.string.oauth_sign_in_exchanging))
-            .build()
-
-
-
-    /**
      * Navigates back to the Homey ID setup screen, pre-filling it with the current ID.
      * This allows the user to correct the entered Homey ID without restarting the entire flow.
      *
      * @private
+     * @example
+     * ```kotlin
+     * _retrySetup()
+     * ```
      */
     private fun _retrySetup() {
-        Log.d(TAG, "Navigating to HomeyIdSetupScreen for ID correction (isAddingHub=$isAddingHub).")
+        Log.d(TAG, "[OAuthSignInScreen:_retrySetup] Navigating to HomeyIdSetupScreen for ID correction (isAddingHub=$isAddingHub).")
         isAuthStarted = false
         screenManager.pop()
         screenManager.push(

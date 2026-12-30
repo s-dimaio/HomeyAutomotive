@@ -7,7 +7,6 @@ import androidx.car.app.model.LongMessageTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Template
 import com.dimapp.android.homeyautomotive.R
-import com.dimapp.android.homeyautomotive.storage.TokenStorage
 
 /**
  * A [Screen] dedicated to showing OAuth authentication errors.
@@ -35,6 +34,16 @@ class OAuthErrorScreen(
     private val onRetry: () -> Unit
 ) : Screen(carContext) {
 
+    /**
+     * Builds the [LongMessageTemplate] presenting OAuth error details and a Retry action.
+     *
+     * @public
+     * @return Scrollable [LongMessageTemplate] with diagnostic info.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
+     */
     override fun onGetTemplate(): Template {
         val companionName = carContext.getString(R.string.homey_companion_app_name)
 

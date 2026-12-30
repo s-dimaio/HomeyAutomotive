@@ -26,14 +26,16 @@ class HomeyCarAppService : CarAppService() {
      * Returns the host validator configured for the Car App Library.
      *
      * Employs a dual-mode validation strategy:
-     * - In debug builds ([BuildConfig.DEBUG] is true), permits all hosts via [HostValidator.ALLOW_ALL_HOSTS_VALIDATOR]
-     *   to facilitate development with DHU (Desktop Head Unit) and custom local test environments.
-     * - In release builds ([BuildConfig.DEBUG] is false), restricts host connections strictly to validated
-     *   Google Automotive Services (GAS) and approved OEM hosts using [androidx.car.app.R.array.hosts_allowlist_sample].
+     * - In debug builds ([BuildConfig.DEBUG] is `true`), permits all hosts via [HostValidator.ALLOW_ALL_HOSTS_VALIDATOR].
+     * - In release builds ([BuildConfig.DEBUG] is `false`), restricts host connections to validated
+     *   Google Automotive Services (GAS) and approved OEM hosts via `hosts_allowlist_sample`.
      *
-     * Public method overriding [CarAppService.createHostValidator].
-     *
+     * @public
      * @return A configured [HostValidator] instance appropriate for the current build variant.
+     * @example
+     * ```kotlin
+     * val validator = service.createHostValidator()
+     * ```
      */
     override fun createHostValidator(): HostValidator {
         return if (BuildConfig.DEBUG) {
@@ -50,7 +52,12 @@ class HomeyCarAppService : CarAppService() {
     /**
      * Creates the single [Session] for this Car App.
      *
+     * @public
      * @return A new [HomeySession] instance.
+     * @example
+     * ```kotlin
+     * val session = service.onCreateSession()
+     * ```
      */
     override fun onCreateSession(): Session {
         return HomeySession()
@@ -70,15 +77,18 @@ class HomeySession : Session() {
     /**
      * Called when the session is first created. Returns the initial screen.
      *
-     * Reads the authentication state directly from [TokenStorage] and routes directly:
-     * - If demo mode is active or an authenticated hub is already selected, returns [MainTabScreen] directly as root.
-     * - If hubs exist in storage but none is active, returns [HomeySelectionScreen].
-     * - If no hubs are configured at all, returns [HomeyIdSetupScreen] directly as root.
+     * Reads authentication state directly from [com.dimapp.android.homeyautomotive.storage.TokenStorage]:
+     * - Demo mode or active authenticated hub -> [MainTabScreen] directly as root.
+     * - Saved hubs exist without active selection -> [HomeySelectionScreen].
+     * - No hubs configured -> [HomeyIdSetupScreen] directly as root.
      *
-     * This avoids pushing an unnecessary intermediate screen, preserving the 5-step AAOS quota.
-     *
+     * @public
      * @param intent The intent that started the session.
      * @return The initial [Screen] to display.
+     * @example
+     * ```kotlin
+     * val startScreen = session.onCreateScreen(intent)
+     * ```
      */
     override fun onCreateScreen(intent: Intent): Screen {
         Log.i("HomeySession", "[HomeySession:onCreateScreen] Host validated successfully. Routing to initial screen.")

@@ -7,35 +7,47 @@ import com.dimapp.android.homeyautomotive.api.models.CapabilityDto
 import java.util.Locale
 
 /**
- * Formatted live reading for a custom device slot displayed inside the Home Overview row.
+ * Formatted live reading for a custom device slot displayed inside the Home Overview row and detail screen.
  *
  * Public data class.
  *
  * @property label Short display label (custom user label or device name fallback).
  * @property formattedValue Human-readable live capability value.
+ * @property deviceId Source Homey device UUID used to match configured slots stably.
+ * @property capabilityId Source Homey capability identifier.
  */
 data class HomeOverviewCustomReading(
     val label: String,
-    val formattedValue: String
+    val formattedValue: String,
+    val deviceId: String = "",
+    val capabilityId: String = ""
 )
 
 /**
  * Aggregated snapshot passed to [com.dimapp.android.homeyautomotive.screens.helpers.MainTabRenderer]
- * to render the customizable Home Overview row consistently across Home (API 8+) and Devices (API <= 7).
+ * and [com.dimapp.android.homeyautomotive.screens.HomeOverviewDetailScreen]
+ * to render the customizable Home Overview consistently across Home (API 8+), Devices (API <= 7),
+ * and the overview detail screen.
  *
  * Public data class.
  *
  * @property config Effective overview configuration (or defaults if companion app is older).
  * @property avgIndoorTemperature Computed indoor average temperature in Celsius, or `null`.
  * @property avgOutdoorTemperature Computed outdoor average temperature in Celsius, or `null`.
+ * @property avgIndoorHumidity Computed indoor average relative humidity percentage, or `null`.
+ * @property avgOutdoorHumidity Computed outdoor average relative humidity percentage, or `null`.
  * @property presentUsersCount Number of users currently marked present on the hub, or `null`.
+ * @property presentUsersNames Alphabetically sorted first names of present users, or `null` if unavailable (e.g. older companion app).
  * @property customReadings Live readings for configured custom devices (up to 2).
  */
 data class HomeOverviewSnapshot(
     val config: HomeOverviewConfigDto = HomeOverviewConfigDto(),
     val avgIndoorTemperature: Double? = null,
     val avgOutdoorTemperature: Double? = null,
+    val avgIndoorHumidity: Double? = null,
+    val avgOutdoorHumidity: Double? = null,
     val presentUsersCount: Int? = null,
+    val presentUsersNames: List<String>? = null,
     val customReadings: List<HomeOverviewCustomReading> = emptyList()
 )
 
@@ -177,5 +189,99 @@ object HomeOverviewFormatter {
         return rawValue.replace('_', ' ').replaceFirstChar {
             if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString()
         }
+    }
+
+    /**
+     * Formats a single climate detail line combining optional average temperature and
+     * average relative humidity (e.g. `"Int. 19.7°C · Umidità 54%"`).
+     *
+     * Public method.
+     *
+     * @param prefix Localized environment prefix (e.g. `"Int. %s"` or `"Est. %s"`).
+     * @param tempCelsius Average temperature in degrees Celsius, or `null`.
+     * @param humidityPercent Average relative humidity in percent, or `null`.
+     * @param humidityFormat Localized humidity format string containing `%s` (e.g. `"Humidity %s"`).
+     * @param locale Locale used for decimal formatting.
+     * @return Formatted line string, or `null` when both readings are absent.
+     * @example
+     * val line = HomeOverviewFormatter.formatClimateDetailLine("Int. %s", 19.7, 54.2, "Humidity %s")
+     */
+    fun formatClimateDetailLine(
+        prefix: String,
+        tempCelsius: Double?,
+        humidityPercent: Double?,
+        humidityFormat: String,
+        locale: Locale = Locale.getDefault()
+    ): String? {
+        val parts = mutableListOf<String>()
+        if (tempCelsius != null && !tempCelsius.isNaN() && !tempCelsius.isInfinite()) {
+            val formattedTemp = String.format(locale, "%.1f°C", tempCelsius)
+            parts.add(String.format(locale, prefix, formattedTemp))
+        }
+        if (humidityPercent != null && !humidityPercent.isNaN() && !humidityPercent.isInfinite()) {
+            val formattedHum = String.format(locale, "%.0f%%", humidityPercent)
+            val humLabel = String.format(locale, humidityFormat, formattedHum)
+            if (parts.isEmpty()) {
+                parts.add(String.format(locale, prefix, humLabel))
+            } else {
+                parts.add(humLabel)
+            }
+        }
+        return if (parts.isEmpty()) null else parts.joinToString(" · ")
+    }
+
+    /**
+     * Returns an alphabetically sorted list of active visible device names matching the given category.
+     *
+     * Public method.
+     *
+     * @param devices All devices across the home.
+     * @param isLight `true` to select lights currently on; `false` to select locks/barriers currently open.
+     * @return Alphabetically sorted list of active visible device names.
+     * @example
+     * val openBarriers = HomeOverviewFormatter.getActiveDeviceNames(devices, isLight = false)
+     */
+    fun getActiveDeviceNames(devices: List<HomeyDevice>, isLight: Boolean): List<String> {
+        return devices
+            .filter { !it.isHidden && !it.isGroupMember && it.isLight == isLight && it.isActive }
+            .map { it.name.trim() }
+            .filter { it.isNotEmpty() }
+            .sortedBy { it.lowercase(Locale.getDefault()) }
+    }
+
+    /**
+     * Formats household presence detail text preferring first names when exposed by the companion app,
+     * falling back safely to the aggregate count for older companion app versions.
+     *
+     * Public method.
+     *
+     * @param names Optional list of present users' first names from `GET /overview`.
+     * @param count Optional aggregate count of present users.
+     * @param emptyLabel Localized string when nobody is home.
+     * @param singleCountLabel Localized string when exactly 1 user is home (count fallback).
+     * @param multiCountFormat Localized format string containing `%d` (count fallback).
+     * @return Display text, or `null` when presence data is completely unavailable.
+     * @example
+     * val text = HomeOverviewFormatter.formatPresenceDetail(listOf("Loretta", "Simone"), 2, "Nobody home", "1 at home", "%d at home")
+     */
+    fun formatPresenceDetail(
+        names: List<String>?,
+        count: Int?,
+        emptyLabel: String,
+        singleCountLabel: String,
+        multiCountFormat: String
+    ): String? {
+        if (names != null) {
+            val cleaned = names.map { it.trim() }.filter { it.isNotEmpty() }
+            return if (cleaned.isEmpty()) emptyLabel else cleaned.joinToString(", ")
+        }
+        if (count != null) {
+            return when {
+                count <= 0 -> emptyLabel
+                count == 1 -> singleCountLabel
+                else -> String.format(Locale.getDefault(), multiCountFormat, count)
+            }
+        }
+        return null
     }
 }

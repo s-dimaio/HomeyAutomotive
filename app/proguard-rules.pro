@@ -58,17 +58,6 @@
     <methods>;
 }
 
--keep class com.dimapp.android.homeyautomotive.model.** {
-    <fields>;
-    <init>(...);
-    <methods>;
-}
--keepclassmembers class com.dimapp.android.homeyautomotive.model.** {
-    <fields>;
-    <init>(...);
-    <methods>;
-}
-
 -keep class com.dimapp.android.homeyautomotive.repository.models.** {
     <fields>;
     <init>(...);

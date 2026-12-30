@@ -12,6 +12,18 @@ class BootReceiver : BroadcastReceiver() {
 
     private val TAG = "BootReceiver"
 
+    /**
+     * Re-registers saved geofences after device reboot or app package replacement.
+     *
+     * @public
+     * @param context Application context.
+     * @param intent System broadcast intent (`ACTION_BOOT_COMPLETED` or `ACTION_MY_PACKAGE_REPLACED`).
+     * @example
+     * ```kotlin
+     * // Invoked automatically by Android after boot or app upgrade.
+     * bootReceiver.onReceive(context, intent)
+     * ```
+     */
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         Log.d(TAG, "[BootReceiver:onReceive] Received broadcast action: $action")

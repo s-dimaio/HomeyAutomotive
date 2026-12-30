@@ -55,7 +55,6 @@ const val CAP_ONOFF = "onoff"
  * @property zoneOrder Order index based on depth-first search of zones.
  * @property zoneId Optional UUID of the zone/room the device belongs to.
  * @property isZoneActive Whether the device's zone is currently active (e.g. motion/occupancy).
- * @property temperature Optional temperature reading if the device reports `measure_temperature`.
  */
 data class HomeyDevice(
     val id: String,
@@ -72,6 +71,5 @@ data class HomeyDevice(
     val isGroupMember: Boolean,
     val zoneOrder: Int,
     val zoneId: String? = null,
-    val isZoneActive: Boolean = false,
-    val temperature: Double? = null
+    val isZoneActive: Boolean = false
 )

@@ -13,7 +13,6 @@ import com.dimapp.android.homeyautomotive.api.HomeyPayload
 import com.dimapp.android.homeyautomotive.core.DependencyManager
 import com.dimapp.android.homeyautomotive.geofence.GeofenceManager
 import com.dimapp.android.homeyautomotive.geofence.GeofenceReceiver
-import com.dimapp.android.homeyautomotive.storage.TokenStorage
 
 /**
  * Screen that displays details for a specific Homey hub and allows the user
@@ -31,6 +30,18 @@ class HomeyDetailScreen(
 
     private val storage = DependencyManager.getTokenStorage(carContext)
 
+    /**
+     * Builds the [MessageTemplate] displaying hub status and actions (select, re-authenticate, disconnect).
+     * Pops this screen before pushing [HomeyIdSetupScreen] during re-authentication so the navigation
+     * stack stays within the AAOS 5-step task limit.
+     *
+     * @public
+     * @return Configured [MessageTemplate].
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
+     */
     override fun onGetTemplate(): Template {
         val statusStr = carContext.getString(if (isActive) R.string.homey_detail_active else R.string.homey_detail_inactive)
         val statusMessage = carContext.getString(R.string.homey_detail_status, statusStr)
@@ -49,6 +60,9 @@ class HomeyDetailScreen(
                 Action.Builder()
                     .setTitle(carContext.getString(R.string.auth_reauth_companion_updated_title))
                     .setOnClickListener(ParkedOnlyOnClickListener.create {
+                        // Pop detail screen first to stay within the AAOS 5-step task limit:
+                        // MainTab(1) -> Settings(2) -> Selection(3) -> IdSetup(4) -> OAuthSignIn(5)
+                        screenManager.pop()
                         screenManager.push(
                             HomeyIdSetupScreen(
                                 carContext = carContext,

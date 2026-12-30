@@ -234,12 +234,14 @@ class MainTabIconManager(
     }
 
     /**
-     * Downloads a raw icon drawable for a device, caches it, and generates the current CarIcon.
-     *
-     * Private method.
+     * Downloads a raw icon drawable for a device, caches it, and generates the current [CarIcon].
      *
      * @private
      * @param device The device whose icon is to be fetched.
+     * @example
+     * ```kotlin
+     * _fetchIconAsync(device)
+     * ```
      */
     private fun _fetchIconAsync(device: HomeyDevice) {
         val url = device.iconUrl ?: return
@@ -270,9 +272,11 @@ class MainTabIconManager(
      * Schedules a debounced invalidation call (400ms delay).
      * Prevents IPC flooding when multiple icons download simultaneously.
      *
-     * Private method.
-     *
      * @private
+     * @example
+     * ```kotlin
+     * _scheduleDebounceInvalidate()
+     * ```
      */
     private fun _scheduleDebounceInvalidate() {
         invalidateDebounceJob?.cancel()
@@ -286,12 +290,14 @@ class MainTabIconManager(
     /**
      * Returns a styled placeholder icon for lights or locks based on active state with appropriate action badge.
      *
-     * Private method.
-     *
      * @private
-     * @param isLight True for lighting devices, false for locks/barriers.
-     * @param isActive True if the device is turned on or open.
+     * @param isLight `true` for lighting devices, `false` for locks/barriers.
+     * @param isActive `true` if the device is turned on or open.
      * @return Cached [CarIcon] placeholder.
+     * @example
+     * ```kotlin
+     * val placeholder = _getPlaceholder(isLight = true, isActive = false)
+     * ```
      */
     private fun _getPlaceholder(isLight: Boolean, isActive: Boolean): CarIcon {
         return if (isLight) {

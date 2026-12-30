@@ -4,12 +4,9 @@ import com.dimapp.android.homeyautomotive.api.models.DashboardDto
 import com.dimapp.android.homeyautomotive.api.models.DeviceDto
 import com.dimapp.android.homeyautomotive.api.models.FlowDto
 import com.dimapp.android.homeyautomotive.api.models.FlowFolderDto
-import com.dimapp.android.homeyautomotive.api.models.FlowTriggerRequestDto
-import com.dimapp.android.homeyautomotive.api.models.FlowTriggerResponseDto
 import com.dimapp.android.homeyautomotive.api.models.SetCapabilityBody
 import com.dimapp.android.homeyautomotive.api.models.UserMeDto
 import com.dimapp.android.homeyautomotive.api.models.ZoneDto
-import com.google.gson.JsonObject
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -80,6 +77,10 @@ interface HomeyApiService {
      *
      * @public
      * @return Map of flow ID → [FlowDto], or an error [Response].
+     * @example
+     * ```kotlin
+     * val response = service.getFlows()
+     * ```
      */
     @GET("manager/flow/flow")
     suspend fun getFlows(): Response<Map<String, FlowDto>>
@@ -109,6 +110,10 @@ interface HomeyApiService {
      *
      * @public
      * @return Map of advanced flow ID → [FlowDto], or an error [Response].
+     * @example
+     * ```kotlin
+     * val response = service.getAdvancedFlows()
+     * ```
      */
     @GET("manager/flow/advancedflow")
     suspend fun getAdvancedFlows(): Response<Map<String, FlowDto>>
@@ -119,6 +124,10 @@ interface HomeyApiService {
      * @public
      * @param flowId UUID of the advanced flow to trigger.
      * @return Empty [Response] on success (HTTP 200).
+     * @example
+     * ```kotlin
+     * service.triggerAdvancedFlow("advanced-flow-uuid")
+     * ```
      */
     @POST("manager/flow/advancedflow/{flowId}/trigger")
     suspend fun triggerAdvancedFlow(
@@ -132,6 +141,10 @@ interface HomeyApiService {
      *
      * @public
      * @return Map of folder ID → [FlowFolderDto], or an error [Response].
+     * @example
+     * ```kotlin
+     * val response = service.getFlowFolders()
+     * ```
      */
     @GET("manager/flow/flowfolder")
     suspend fun getFlowFolders(): Response<Map<String, FlowFolderDto>>
@@ -144,57 +157,43 @@ interface HomeyApiService {
      *
      * @public
      * @return Map of zone ID → [ZoneDto], or an error [Response].
+     * @example
+     * ```kotlin
+     * val response = service.getZones()
+     * ```
      */
     @GET("manager/zones/zone")
     suspend fun getZones(): Response<Map<String, ZoneDto>>
 
     /**
-     * Retrieves the current value object of a specific capability for a device.
+     * Retrieves the current user profile, including favorite devices and flows.
      *
-     * Used for lightweight polling of individual capability states.
-     *
-     * @public
-     * @param deviceId     UUID of the target device.
-     * @param capabilityId Capability identifier.
-     * @return A map containing the capability properties, e.g. `{"value": true}`.
-     */
-    @GET("manager/devices/device/{deviceId}/capability/{capabilityId}")
-    suspend fun getCapabilityObject(
-        @Path("deviceId")     deviceId: String,
-        @Path("capabilityId") capabilityId: String
-    ): Response<Any>
-
-    /**
-     * Retrieves the current user profile, including favorite devices.
-     *
-     * Used primarily to extract the [UserMeDto.properties.favoriteDevices] list.
+     * Used primarily to extract [UserMeDto.properties] favorites lists.
      *
      * @public
      * @return [UserMeDto] mapped response or an error [Response].
+     * @example
+     * ```kotlin
+     * val response = service.getUserMe()
+     * ```
      */
     @GET("manager/users/user/me")
     suspend fun getUserMe(): Response<UserMeDto>
 
     /**
-     * Retrieves all dashboards as structured data.
+     * Retrieves the virtual dashboard configured in the Homey AAOS Companion App.
      *
-     * Uses the confirmed schema: each dashboard has `columns → widgets → data.deviceIds`.
+     * Each dashboard has `columns → widgets → data.deviceIds / data.flowIds`.
      *
      * @public
      * @return Map of dashboard ID → [DashboardDto].
+     * @example
+     * ```kotlin
+     * val response = service.getDashboards()
+     * ```
      */
     @GET("app/com.dimapp.aaos/dashboards")
     suspend fun getDashboards(): Response<Map<String, DashboardDto>>
-
-    /**
-     * Triggers a Flow (standard or advanced) via the Companion App HomeyScript proxy.
-     *
-     * @public
-     * @param body [FlowTriggerRequestDto] with flow ID and isAdvanced flag.
-     * @return [Response] containing [FlowTriggerResponseDto].
-     */
-    @POST("app/com.dimapp.aaos/flow/trigger")
-    suspend fun triggerCompanionFlow(@Body body: FlowTriggerRequestDto): Response<FlowTriggerResponseDto>
 }
 
 

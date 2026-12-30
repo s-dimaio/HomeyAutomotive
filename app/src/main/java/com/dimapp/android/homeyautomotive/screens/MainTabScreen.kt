@@ -21,6 +21,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.dimapp.android.homeyautomotive.R
+import com.dimapp.android.homeyautomotive.api.SanitizedHttpLogger
 import com.dimapp.android.homeyautomotive.api.models.FlowDto
 import com.dimapp.android.homeyautomotive.core.DependencyManager
 import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
@@ -36,6 +37,7 @@ import com.dimapp.android.homeyautomotive.storage.HomeSource
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import com.dimapp.android.homeyautomotive.screens.helpers.MainTabIconManager
 import com.dimapp.android.homeyautomotive.screens.helpers.MainTabRenderer
+import com.dimapp.android.homeyautomotive.utils.IconFetcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -107,6 +109,9 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
     /** Flag to ensure the connected hub toast is shown only once per app launch session. */
     private var hasShownStartupToast = false
 
+    /** Tracks [IconFetcher.getCacheGeneration] so clearing cache from Settings drops RAM icons too. */
+    private var _lastIconCacheGeneration: Long = IconFetcher.getCacheGeneration()
+
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -124,6 +129,13 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                     }
                 }
                 _checkAndRefresh()
+                val cachedDevices = deviceRepository.getCachedDevicesSnapshot()
+                val cachedOverview = deviceRepository.getHomeOverviewSnapshot()
+                if (cachedDevices.isNotEmpty() && (cachedDevices != devices || cachedOverview != lastOverviewSnapshot)) {
+                    devices = cachedDevices
+                    lastOverviewSnapshot = cachedOverview
+                    invalidate()
+                }
                 _startPeriodicSync()
             }
             override fun onStop(owner: LifecycleOwner) {
@@ -260,7 +272,8 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                 zoneTemperatures = deviceRepository.getZoneTemperatures(),
                 avgIndoorTemperature = deviceRepository.getAverageIndoorTemperature(),
                 avgOutdoorTemperature = deviceRepository.getAverageOutdoorTemperature(),
-                overviewSnapshot = deviceRepository.getHomeOverviewSnapshot()
+                overviewSnapshot = deviceRepository.getHomeOverviewSnapshot(),
+                onOverviewClicked = { _openOverviewDetail() }
             )
             "tab_flows" -> {
                 if (isFlowsLoading && flows.isEmpty()) {
@@ -479,8 +492,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
 
 
     /**
-     * Checks if the home configuration has changed (after returning from settings) 
-     * and triggers a reload if necessary.
+     * Checks if the home configuration or icon cache generation has changed (after returning from settings)
+     * and triggers a reload or RAM icon cache purge as needed.
+     *
+     * @private
+     * @example
+     * ```kotlin
+     * _checkAndRefresh()
+     * ```
      */
     private fun _checkAndRefresh() {
         val currentSource = storage.getHomeSource()
@@ -488,6 +507,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
         val currentHubId = storage.getSelectedHomeyId()
 
         val hubChanged = currentHubId != lastActiveHubId
+        val currentIconGen = IconFetcher.getCacheGeneration()
+        val iconCacheCleared = currentIconGen != _lastIconCacheGeneration
+
+        if (hubChanged || iconCacheCleared) {
+            _lastIconCacheGeneration = currentIconGen
+            iconManager.clearCache()
+            Log.d(TAG, "[MainTabScreen:_checkAndRefresh] Cleared RAM icon cache (hubChanged=$hubChanged, iconCacheCleared=$iconCacheCleared).")
+        }
 
         // Reload only if:
         // - It is the first run (lastHomeSource has never been set), OR
@@ -517,7 +544,7 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                               deviceRepository.isCacheEmpty() || 
                               flowRepository.isCacheEmpty()
             
-            Log.d(TAG, "_checkAndRefresh: reload needed (configChanged=$configChanged, hubChanged=$hubChanged, cacheEmpty=${deviceRepository.isCacheEmpty()}, flowCacheEmpty=${flowRepository.isCacheEmpty()}, silent=$isSilent, force=$shouldForce)")
+            Log.d(TAG, "[MainTabScreen:_checkAndRefresh] reload needed (configChanged=$configChanged, hubChanged=$hubChanged, cacheEmpty=${deviceRepository.isCacheEmpty()}, flowCacheEmpty=${flowRepository.isCacheEmpty()}, silent=$isSilent, force=$shouldForce)")
             _loadDevices(silent = isSilent, force = shouldForce)
         }
 
@@ -525,11 +552,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
     }
 
     /**
-     * Synchronizes the active hub's user-defined system name (e.g., "Veggia") in the background.
+     * Synchronizes the active hub's user-defined system name in the background when
+     * the stored name is generic (`"Homey"`) or `null`.
      *
-     * Private method.
-     * If the current active hub name is generic ("Homey") or null, queries the REST API
-     * and updates [TokenStorage].
+     * @private
+     * @example
+     * ```kotlin
+     * _syncActiveHubName()
+     * ```
      */
     private fun _syncActiveHubName() {
         val selectedId = storage.getSelectedHomeyId() ?: return
@@ -589,35 +619,6 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
                     invalidate()
                 }
             }
-        }
-    }
-
-    /**
-     * Filters the [devices] list based on the active tab and user preferences.
-     *
-     * Private method.
-     *
-     * @private
-     * @return A list of [HomeyDevice] objects visible in the current view.
-     * @example
-     * val visible = _getVisibleDevices()
-     */
-    private fun _getVisibleDevices(): List<HomeyDevice> {
-        return when (activeTabId) {
-            "tab_home" -> {
-                val source = storage.getHomeSource()
-                val dashboardId = storage.getHomeDashboardId()
-                val dashboardList = if (dashboardId != null) _dashboardDeviceIds(dashboardId) else emptySet()
-
-                if (source == HomeSource.DASHBOARD) {
-                    val dashboardList = if (dashboardId != null) _dashboardDeviceIds(dashboardId) else emptySet()
-                    devices.filter { device -> device.id in dashboardList }
-                } else {
-                    devices.filter { it.isFavorite }
-                }
-            }
-            "tab_devices" -> devices.filter { !it.isHidden && !it.isGroupMember }
-            else -> emptyList()
         }
     }
 
@@ -761,6 +762,17 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
+    /**
+     * Builds the Home tab template based on the configured source (Favorites or Virtual Dashboard),
+     * lazily prefetching dashboard content when not yet cached.
+     *
+     * @private
+     * @return [Template] for the Home tab body.
+     * @example
+     * ```kotlin
+     * val template = _buildHomeGridTemplate()
+     * ```
+     */
     private fun _buildHomeGridTemplate(): Template {
         val source = storage.getHomeSource()
         val dashboardId = storage.getHomeDashboardId()
@@ -788,11 +800,30 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
             onTriggerFlowRequested = { flow -> _triggerFlow(flow) },
             allDevicesForOverview = devices,
             overviewSnapshot = deviceRepository.getHomeOverviewSnapshot(),
-            onOverviewClicked = {
-                activeTabId = "tab_devices"
-                _syncActiveTabDevices()
-                invalidate()
-            }
+            onOverviewClicked = { _openOverviewDetail() }
+        )
+    }
+
+    /**
+     * Pushes [HomeOverviewDetailScreen] onto the navigation stack (`+1 step`),
+     * passing a callback so tapping Locks or Lights pops back directly to the Devices tab (`-1 step`).
+     *
+     * Private method.
+     *
+     * @private
+     */
+    private fun _openOverviewDetail() {
+        Log.d(TAG, "[MainTabScreen:_openOverviewDetail] Opening HomeOverviewDetailScreen.")
+        screenManager.push(
+            HomeOverviewDetailScreen(
+                carContext = carContext,
+                initialDevices = devices,
+                onOpenDevicesTab = {
+                    activeTabId = "tab_devices"
+                    _syncActiveTabDevices()
+                    invalidate()
+                }
+            )
         )
     }
 
@@ -827,10 +858,32 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
             .sortedBy { flow -> flow.name.lowercase(Locale.getDefault()) }
     }
 
+    /**
+     * Returns the cached device UUID set for the given virtual dashboard ID.
+     *
+     * @private
+     * @param dashboardId Virtual dashboard identifier.
+     * @return Set of device UUIDs, or empty set if not cached.
+     * @example
+     * ```kotlin
+     * val ids = _dashboardDeviceIds("virtual-aaos-home")
+     * ```
+     */
     private fun _dashboardDeviceIds(dashboardId: String): Set<String> {
         return dashboardContentCache[dashboardId]?.deviceIds ?: emptySet()
     }
 
+    /**
+     * Returns the cached flow UUID set for the given virtual dashboard ID.
+     *
+     * @private
+     * @param dashboardId Virtual dashboard identifier.
+     * @return Set of flow UUIDs, or empty set if not cached.
+     * @example
+     * ```kotlin
+     * val ids = _dashboardFlowIds("virtual-aaos-home")
+     * ```
+     */
     private fun _dashboardFlowIds(dashboardId: String): Set<String> {
         return dashboardContentCache[dashboardId]?.flowIds ?: emptySet()
     }
@@ -914,10 +967,14 @@ class MainTabScreen(carContext: CarContext) : Screen(carContext) {
      * pre-filling the input field with the active Homey ID.
      *
      * @private
+     * @example
+     * ```kotlin
+     * _navigateToReauth()
+     * ```
      */
     private fun _navigateToReauth() {
         val hubId = storage.getSelectedHomeyId() ?: ""
-        Log.i(TAG, "Navigating to HomeyIdSetupScreen for hub re-authentication ($hubId).")
+        Log.i(TAG, "[MainTabScreen:_navigateToReauth] Navigating to HomeyIdSetupScreen for hub re-authentication (${SanitizedHttpLogger.maskId(hubId)}).")
         screenManager.push(
             HomeyIdSetupScreen(
                 carContext = carContext,

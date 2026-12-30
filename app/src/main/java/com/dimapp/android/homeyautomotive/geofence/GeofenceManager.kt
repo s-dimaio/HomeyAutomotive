@@ -32,8 +32,13 @@ object GeofenceManager {
     /**
      * Verifies if fine location permission is granted (sufficient for foreground geofence).
      *
+     * @public
      * @param context Application context.
-     * @return True if fine location is granted.
+     * @return `true` if fine location is granted.
+     * @example
+     * ```kotlin
+     * if (GeofenceManager.hasFineLocationPermission(context)) { /* register */ }
+     * ```
      */
     fun hasFineLocationPermission(context: Context): Boolean {
         return ContextCompat.checkSelfPermission(
@@ -45,8 +50,13 @@ object GeofenceManager {
     /**
      * Verifies if background location permission is granted.
      *
+     * @public
      * @param context Application context.
-     * @return True if background location is granted (or not required on API < 29).
+     * @return `true` if background location is granted (or not required on API < 29).
+     * @example
+     * ```kotlin
+     * val hasBg = GeofenceManager.hasBackgroundLocationPermission(context)
+     * ```
      */
     fun hasBackgroundLocationPermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -60,39 +70,17 @@ object GeofenceManager {
     }
 
     /**
-     * Verifies if both fine location and background location permissions are granted.
-     *
-     * @param context Application context.
-     * @return True if all location permissions are granted.
-     */
-    fun hasLocationPermissions(context: Context): Boolean {
-        return hasFineLocationPermission(context) && hasBackgroundLocationPermission(context)
-    }
-
-    /**
-     * Verifies if notification permission is granted.
-     *
-     * @param context Application context.
-     * @return True if notification permission is granted.
-     */
-    fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
-
-    /**
      * Registers a circular geofence around the home coordinates.
      *
+     * @public
      * @param context Application context.
      * @param lat Home latitude.
      * @param lng Home longitude.
-     * @param radius Geofence radius in meters.
+     * @param radius Geofence radius in meters (defaults to [DEFAULT_RADIUS_METERS]).
+     * @example
+     * ```kotlin
+     * GeofenceManager.registerGeofence(context, 45.0, 9.0, 300f)
+     * ```
      */
     @SuppressLint("MissingPermission")
     fun registerGeofence(context: Context, lat: Double, lng: Double, radius: Float = DEFAULT_RADIUS_METERS) {
@@ -136,7 +124,12 @@ object GeofenceManager {
     /**
      * Removes active geofences from Google Play Services.
      *
+     * @public
      * @param context Application context.
+     * @example
+     * ```kotlin
+     * GeofenceManager.removeGeofence(context)
+     * ```
      */
     fun removeGeofence(context: Context) {
         Log.d(TAG, "[GeofenceManager:removeGeofence] Removing active geofences.")
@@ -152,9 +145,14 @@ object GeofenceManager {
     }
 
     /**
-     * Re-registers the geofence from stored preferences if enabled.
+     * Re-registers the geofence from stored preferences if coordinates and fine location permission exist.
      *
+     * @public
      * @param context Application context.
+     * @example
+     * ```kotlin
+     * GeofenceManager.reregisterFromStorage(context)
+     * ```
      */
     fun reregisterFromStorage(context: Context) {
         val storage = DependencyManager.getTokenStorage(context)
@@ -182,7 +180,12 @@ object GeofenceManager {
     /**
      * Schedules periodic verification via WorkManager every 6 hours.
      *
+     * @public
      * @param context Application context.
+     * @example
+     * ```kotlin
+     * GeofenceManager.schedulePeriodicRefresh(context)
+     * ```
      */
     fun schedulePeriodicRefresh(context: Context) {
         val periodicRequest = PeriodicWorkRequestBuilder<FenceWorker>(6, TimeUnit.HOURS).build()
@@ -196,6 +199,17 @@ object GeofenceManager {
 
     // ── Private Methods ──────────────────────────────────────────────────────────────
 
+    /**
+     * Builds the mutable [PendingIntent] targeting [GeofenceReceiver] for Play Services callbacks.
+     *
+     * @private
+     * @param context Application context.
+     * @return Configured broadcast [PendingIntent].
+     * @example
+     * ```kotlin
+     * val pi = _getGeofencePendingIntent(context)
+     * ```
+     */
     private fun _getGeofencePendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, GeofenceReceiver::class.java)
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

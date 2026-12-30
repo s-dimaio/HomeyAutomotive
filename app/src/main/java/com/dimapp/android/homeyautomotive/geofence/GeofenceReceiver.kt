@@ -98,6 +98,20 @@ class GeofenceReceiver : BroadcastReceiver() {
             }
         }
 
+        /**
+         * Builds the base high-priority notification builder extended for AAOS display.
+         *
+         * @private
+         * @param context Application context.
+         * @param title Notification title text.
+         * @param text Notification body text.
+         * @param notifId Unique notification identifier.
+         * @return Configured [NotificationCompat.Builder].
+         * @example
+         * ```kotlin
+         * val builder = _createNotificationBuilder(context, "Near home", "Gate is closed", NOTIF_ID_ARRIVAL)
+         * ```
+         */
         private fun _createNotificationBuilder(
             context: Context,
             title: String,
@@ -130,22 +144,24 @@ class GeofenceReceiver : BroadcastReceiver() {
                 )
         }
 
-        private fun _postSimpleNotification(
-            context: Context,
-            nm: NotificationManagerCompat,
-            notifId: Int,
-            title: String,
-            text: String
-        ) {
-            val builder = _createNotificationBuilder(context, title, text, notifId)
-                .setTimeoutAfter(15_000L) // Auto dismiss after 15 seconds
-            try {
-                nm.notify(notifId, builder.build())
-            } catch (e: SecurityException) {
-                Log.w(TAG, "[GeofenceReceiver:_postSimpleNotification] Notification permission missing: ${e.message}")
-            }
-        }
-
+        /**
+         * Creates an immutable broadcast [PendingIntent] targeting [NotifActionReceiver]
+         * for a notification quick action button.
+         *
+         * @private
+         * @param context Application context.
+         * @param action Action operation (`"open"` or `"close"`).
+         * @param deviceIds Comma-separated target device UUIDs.
+         * @param capabilityIds Comma-separated capability IDs aligned with [deviceIds].
+         * @param deviceName Human-readable barrier name shown in feedback.
+         * @param notifId Parent notification identifier to dismiss on tap.
+         * @param requestCodeIndex Slot index ensuring unique request codes across actions.
+         * @return Immutable broadcast [PendingIntent].
+         * @example
+         * ```kotlin
+         * val pi = _createActionPendingIntent(context, "open", id, "garagedoor_closed", "Gate", NOTIF_ID_ARRIVAL, 0)
+         * ```
+         */
         private fun _createActionPendingIntent(
             context: Context,
             action: String,
@@ -167,6 +183,17 @@ class GeofenceReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, uniqueRequestCode, intent, flags)
         }
 
+        /**
+         * Ensures the high-importance proximity alert notification channel exists.
+         *
+         * @private
+         * @param context Application context.
+         * @param nm [NotificationManagerCompat] instance.
+         * @example
+         * ```kotlin
+         * _ensureNotificationChannel(context, nm)
+         * ```
+         */
         private fun _ensureNotificationChannel(context: Context, nm: NotificationManagerCompat) {
             val channel = NotificationChannelCompat.Builder(CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_HIGH)
                 .setName(context.getString(R.string.geofence_channel_name))
@@ -176,6 +203,18 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * Handles incoming Google Play Services geofence transition broadcasts asynchronously.
+     *
+     * @public
+     * @param context Application context.
+     * @param intent Geofencing transition broadcast intent.
+     * @example
+     * ```kotlin
+     * // Invoked by Android BroadcastReceiver framework on geofence enter/exit.
+     * receiver.onReceive(context, intent)
+     * ```
+     */
     override fun onReceive(context: Context, intent: Intent) {
         val event = GeofencingEvent.fromIntent(intent) ?: return
         if (event.hasError()) {
@@ -217,6 +256,19 @@ class GeofenceReceiver : BroadcastReceiver() {
 
     // ── Private Methods ──────────────────────────────────────────────────────────────
 
+    /**
+     * Dispatches the Homey Flow trigger event and, when in-car alerts are enabled,
+     * posts arrival or departure heads-up notifications for configured barriers.
+     *
+     * @private
+     * @param context Application context.
+     * @param transition [Geofence.GEOFENCE_TRANSITION_ENTER] or [Geofence.GEOFENCE_TRANSITION_EXIT].
+     * @param storage Shared [TokenStorage] instance.
+     * @example
+     * ```kotlin
+     * _handleTransition(context, Geofence.GEOFENCE_TRANSITION_ENTER, storage)
+     * ```
+     */
     private suspend fun _handleTransition(
         context: Context,
         transition: Int,
@@ -267,17 +319,28 @@ class GeofenceReceiver : BroadcastReceiver() {
         _ensureNotificationChannel(context, nm)
 
         if (transition == Geofence.GEOFENCE_TRANSITION_EXIT) {
-            _handleDeparture(context, nm, barrierDevices, storage)
+            _handleDeparture(context, nm, barrierDevices)
         } else if (transition == Geofence.GEOFENCE_TRANSITION_ENTER) {
             _handleArrival(context, nm, barrierDevices)
         }
     }
 
-    private suspend fun _handleDeparture(
+    /**
+     * Posts a departure heads-up notification when any configured barrier remains open/unlocked.
+     *
+     * @private
+     * @param context Application context.
+     * @param nm [NotificationManagerCompat] instance.
+     * @param barriers Active configured barrier devices.
+     * @example
+     * ```kotlin
+     * _handleDeparture(context, nm, barriers)
+     * ```
+     */
+    private fun _handleDeparture(
         context: Context,
         nm: NotificationManagerCompat,
-        barriers: List<HomeyDevice>,
-        storage: TokenStorage
+        barriers: List<HomeyDevice>
     ) {
         nm.cancel(NOTIF_ID_ARRIVAL)
 
@@ -289,29 +352,6 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
 
         Log.d(TAG, "[GeofenceReceiver:_handleDeparture] Found ${openBarriers.size} open barriers.")
-
-        val deviceRepo = DependencyManager.getDeviceRepository(context)
-
-        // Check if auto-close on departure is enabled
-        if (storage.isGeofenceAutoCloseEnabled()) {
-            val closedNames = mutableListOf<String>()
-            for (device in openBarriers) {
-                val toggleResult = deviceRepo.toggleDeviceState(device.id, device.primaryCapability, makeActive = false)
-                if (toggleResult is HomeyResult.Success) {
-                    closedNames.add(device.name)
-                }
-            }
-
-            if (closedNames.isNotEmpty()) {
-                val summaryText = context.getString(R.string.geofence_notif_auto_closed, closedNames.joinToString(", "))
-                _postSimpleNotification(
-                    context, nm, NOTIF_ID_CONFIRMATION,
-                    context.getString(R.string.geofence_notif_departure_title),
-                    summaryText
-                )
-            }
-            return
-        }
 
         // Manual prompt notification
         val title = context.getString(R.string.geofence_notif_departure_title)
@@ -346,6 +386,18 @@ class GeofenceReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * Posts an arrival heads-up notification when any configured barrier is closed/locked.
+     *
+     * @private
+     * @param context Application context.
+     * @param nm [NotificationManagerCompat] instance.
+     * @param barriers Active configured barrier devices.
+     * @example
+     * ```kotlin
+     * _handleArrival(context, nm, barriers)
+     * ```
+     */
     private fun _handleArrival(
         context: Context,
         nm: NotificationManagerCompat,

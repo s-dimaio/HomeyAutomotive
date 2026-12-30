@@ -58,10 +58,15 @@ object HomeyApiClient {
 
     /**
      * Builds a shared [OkHttpClient] equipped with token injection.
-     * 
+     *
+     * @public
      * @param authRepo [HomeyAuthRepository] for the injector interceptor.
      * @param debug    Whether to enable logging.
      * @return Configured [OkHttpClient].
+     * @example
+     * ```kotlin
+     * val client = HomeyApiClient.buildSharedOkHttpClient(authRepo, BuildConfig.DEBUG)
+     * ```
      */
     fun buildSharedOkHttpClient(
         authRepo: HomeyAuthRepository,
@@ -73,12 +78,16 @@ object HomeyApiClient {
     // ── Private Methods ────────────────────────────────────────────────────────
 
     /**
-     * Builds the [OkHttpClient] with timeouts, token injection, and optional HTTP logging.
+     * Builds the [OkHttpClient] with timeouts, token injection, and optional sanitized HTTP logging.
      *
      * @private
      * @param authRepo [HomeyAuthRepository] provided to [TokenInjectorInterceptor].
-     * @param debug    If `true`, enables BASIC-level HTTP logging.
+     * @param debug    If `true`, enables BODY-level HTTP logging sanitized by [SanitizedHttpLogger].
      * @return Configured [OkHttpClient] instance.
+     * @example
+     * ```kotlin
+     * val client = _buildOkHttpClient(authRepo, debug = BuildConfig.DEBUG)
+     * ```
      */
     private fun _buildOkHttpClient(authRepo: HomeyAuthRepository, debug: Boolean): OkHttpClient {
         val builder = OkHttpClient.Builder()

@@ -1,9 +1,7 @@
 package com.dimapp.android.homeyautomotive.api
 
 import androidx.annotation.Keep
-import com.dimapp.android.homeyautomotive.api.models.DashboardDto
 import com.google.gson.annotations.SerializedName
-import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -125,6 +123,7 @@ data class HomeOverviewCustomDeviceDto(
  * @property showPresence Whether to display household presence count.
  * @property customDevices Up to 2 custom device slots to display in the overview row.
  * @property presentUsersCount Aggregate number of present users computed server-side by the Companion App (only when [showPresence] is `true`).
+ * @property presentUsersNames Alphabetically sorted first names of present users computed server-side (only when [showPresence] is `true`).
  */
 @Keep
 data class HomeOverviewConfigDto(
@@ -134,7 +133,8 @@ data class HomeOverviewConfigDto(
     @field:SerializedName("showLightsStatus") val showLightsStatus: Boolean = true,
     @field:SerializedName("showPresence") val showPresence: Boolean = false,
     @field:SerializedName("customDevices") val customDevices: List<HomeOverviewCustomDeviceDto> = emptyList(),
-    @field:SerializedName("presentUsersCount") val presentUsersCount: Int? = null
+    @field:SerializedName("presentUsersCount") val presentUsersCount: Int? = null,
+    @field:SerializedName("presentUsersNames") val presentUsersNames: List<String>? = null
 )
 
 
@@ -144,7 +144,7 @@ data class HomeOverviewConfigDto(
  * Note: The Companion App is Hub-centric and does not have access to the list of other
  * Athom account hubs. Additional hubs must be added manually via Homey ID.
  *
- * @property session_token       The owner API token for the Hub.
+ * @property session_token       The scoped user session token for the Hub.
  * @property homey_id            The Hub ID.
  * @property homey_name          The Hub display name.
  * @property homey_api_url       The Hub API URL.
@@ -196,7 +196,7 @@ data class RefreshAuthRequest(
 /**
  * Response body from `POST /auth/refresh`.
  *
- * @property session_token The new owner API token for the Hub.
+ * @property session_token The renewed scoped user session token for the Hub.
  * @property athom_refresh_token The new refresh token to use for the next rotation.
  */
 @Keep
@@ -208,11 +208,13 @@ data class RefreshAuthResponse(
 // ── Retrofit Service ──────────────────────────────────────────────────────────
 
 /**
- * Retrofit interface for the two **public** endpoints exposed by the Homey AAOS Companion App.
+ * Retrofit interface for the endpoints exposed by the Homey AAOS Companion App.
  *
- * These endpoints do not require a Homey Web API bearer token (`"public": true`).
- * They are accessible at:
- * `https://{homeyId}.connect.athom.com/api/app/com.dimapp.aaos/`
+ * Authentication endpoints (`/auth/...`) are public (`"public": true`).
+ * Protected endpoints (`/location`, `/geofence`, `/geofence/event`, `/thermometers`, `/overview`)
+ * require a valid scoped user session token injected by [HomeyCompanionApiClient].
+ *
+ * Base URL: `https://{homeyId}.connect.athom.com/api/app/com.dimapp.aaos/`
  *
  * @see HomeyCompanionApiClient
  */
@@ -227,6 +229,10 @@ interface HomeyCompanionApiService {
      * @public
      * @param body [StartAuthRequest] containing the AAOS-generated [StartAuthRequest.sessionId].
      * @return [StartAuthResponse] with the authorization URL to render as QR code.
+     * @example
+     * ```kotlin
+     * val res = companionService.startAuth(StartAuthRequest(sessionId))
+     * ```
      */
     @POST("auth/start")
     suspend fun startAuth(@Body body: StartAuthRequest): StartAuthResponse
@@ -241,18 +247,26 @@ interface HomeyCompanionApiService {
      * @public
      * @param session The session identifier matching a previous [startAuth] call.
      * @return [PollAuthResponse] with the current session state.
+     * @example
+     * ```kotlin
+     * val poll = companionService.pollAuth(sessionId)
+     * ```
      */
     @GET("auth/poll")
     suspend fun pollAuth(@Query("session") session: String): PollAuthResponse
 
     /**
-     * Attempts to refresh the Hub session token using the stored refresh_secret.
+     * Attempts to refresh the Hub session token using the stored refresh token.
      *
      * Enables silent token rotation without requiring user intervention.
      *
      * @public
-     * @param body [RefreshAuthRequest] containing the valid refresh secret.
-     * @return [RefreshAuthResponse] with the new session_token and new refresh_secret.
+     * @param body [RefreshAuthRequest] containing the valid refresh token.
+     * @return [RefreshAuthResponse] with the new session_token and refresh token.
+     * @example
+     * ```kotlin
+     * val refreshed = companionService.refreshAuth(RefreshAuthRequest(refreshSecret))
+     * ```
      */
     @POST("auth/refresh")
     suspend fun refreshAuth(@Body body: RefreshAuthRequest): RefreshAuthResponse
@@ -262,6 +276,10 @@ interface HomeyCompanionApiService {
      *
      * @public
      * @return [HomeLocationDto] containing latitude and longitude.
+     * @example
+     * ```kotlin
+     * val location = companionService.getLocation()
+     * ```
      */
     @GET("location")
     suspend fun getLocation(): HomeLocationDto
@@ -271,6 +289,10 @@ interface HomeyCompanionApiService {
      *
      * @public
      * @return [GeofenceConfigDto] containing configured device IDs.
+     * @example
+     * ```kotlin
+     * val config = companionService.getGeofenceConfig()
+     * ```
      */
     @GET("geofence")
     suspend fun getGeofenceConfig(): GeofenceConfigDto
@@ -282,6 +304,10 @@ interface HomeyCompanionApiService {
      * @public
      * @param body [GeofenceEventRequest] specifying `"enter"` or `"exit"`.
      * @return [GeofenceEventResponse] indicating trigger status.
+     * @example
+     * ```kotlin
+     * val response = companionService.postGeofenceEvent(GeofenceEventRequest("enter"))
+     * ```
      */
     @POST("geofence/event")
     suspend fun postGeofenceEvent(@Body body: GeofenceEventRequest): GeofenceEventResponse
@@ -291,6 +317,10 @@ interface HomeyCompanionApiService {
      *
      * @public
      * @return [ThermometersConfigDto] containing map of device ID to mode ("indoor", "outdoor", "ignored").
+     * @example
+     * ```kotlin
+     * val config = companionService.getThermometersConfig()
+     * ```
      */
     @GET("thermometers")
     suspend fun getThermometersConfig(): ThermometersConfigDto
@@ -300,16 +330,11 @@ interface HomeyCompanionApiService {
      *
      * @public
      * @return [HomeOverviewConfigDto] describing visible metrics and up to 2 custom device slots.
+     * @example
+     * ```kotlin
+     * val overview = companionService.getOverviewConfig()
+     * ```
      */
     @GET("overview")
     suspend fun getOverviewConfig(): HomeOverviewConfigDto
-
-    /**
-     * Retrieves all custom virtual dashboards configured on the Homey Companion App.
-     *
-     * @public
-     * @return [Response] containing map of dashboard ID -> [DashboardDto].
-     */
-    @GET("dashboards")
-    suspend fun getDashboards(): Response<Map<String, DashboardDto>>
 }

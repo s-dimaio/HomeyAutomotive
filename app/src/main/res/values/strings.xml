@@ -22,24 +22,18 @@
     <string name="settings_saved">Settings saved.</string>
 
 
-    <!-- FlowListScreen (reserved for future development — not yet integrated in MainTabScreen) -->
-    <string name="flows_header_title">Homey Flows</string>
+    <!-- Flows -->
     <string name="flows_error_title">Error</string>
-    <string name="flows_error_unknown">Unknown error</string>
     <string name="flows_empty_message">No Flows found. Create a manual trigger Flow on Homey.</string>
-    <string name="flows_manual_folder">Manual Flows</string>
     <string name="flows_running">Running...</string>
     <string name="flows_started_toast">Flow \"%s\" started</string>
     <string name="flows_error_toast">Error: %s</string>
 
     <!-- HomeSourceSelectionScreen -->
     <string name="source_header_title">Home Tab</string>
-    <string name="source_error_title">Error</string>
     <string name="source_favorites_title">Favorite Devices</string>
     <string name="source_dashboard_title">Dashboard Devices</string>
-    <string name="source_favorites_desc">Show your favorite devices</string>
     <string name="source_selected_label">&#10003; Selected</string>
-    <string name="source_dashboard_desc">Show custom dashboard devices</string>
     <string name="source_toast_favorites">Home: Favorite Devices</string>
     <string name="source_toast_dashboard">Home: %s</string>
 
@@ -47,14 +41,9 @@
     <string name="tab_home_title">Home</string>
     <string name="tab_devices_title">Devices</string>
     <string name="tab_flows_title">Flows</string>
-    <string name="tab_locks_title">Locks</string>
-    <string name="tab_lights_title">Lights</string>
     <string name="tab_settings_title">Settings</string>
     <string name="main_error_load_devices">Unable to load devices.\n\n%s</string>
-    <string name="main_retry_button">Retry</string>
     <string name="main_no_devices">No compatible devices found.</string>
-    <string name="main_no_locks">No locks found.</string>
-    <string name="main_no_lights">No lights found.</string>
     <string name="main_error_dashboard_load">Error loading Dashboard: %s</string>
     <string name="main_no_favorites">No favorite devices or flows.</string>
     <string name="main_no_dashboard_devices">No compatible devices or flows in this dashboard.</string>
@@ -73,7 +62,6 @@
     <string name="home_overview_lights_off">All lights off</string>
     <string name="home_overview_lights_on_count">%d lights on</string>
     <string name="home_overview_lights_on_single">1 light on</string>
-    <string name="home_overview_avg_temp">Average temperature: %s</string>
     <string name="home_overview_temp_indoor">Int. %s</string>
     <string name="home_overview_temp_outdoor">Ext. %s</string>
     <string name="overview_presence_empty">Nobody home</string>
@@ -86,13 +74,16 @@
     <string name="overview_val_unlocked">Unlocked</string>
     <string name="overview_val_alarm_active">Alarm</string>
     <string name="overview_val_ok">OK</string>
-    <string name="zone_lights_on_count">%d lights on</string>
-    <string name="zone_lights_on_single">1 light on</string>
-    <string name="zone_lights_off">All lights off</string>
-    <string name="zone_barriers_open_count">%d access points open</string>
-    <string name="zone_barriers_open_single">1 access point open</string>
-    <string name="zone_barriers_secure">All access points secured</string>
-    <string name="flows_tab_coming_soon">Flows will be available here soon</string>
+    <string name="overview_detail_action_refresh">Refresh</string>
+    <string name="overview_detail_refreshed_toast">Overview updated</string>
+    <string name="overview_detail_refresh_error_toast">Unable to update overview</string>
+    <string name="overview_detail_climate_title">Climate</string>
+    <string name="overview_detail_humidity">Humidity %s</string>
+    <string name="overview_detail_unavailable">Unavailable</string>
+    <string name="overview_detail_locks_open_list">Open (%1$d): %2$s</string>
+    <string name="overview_detail_lights_on_list">On (%1$d): %2$s</string>
+    <string name="overview_detail_presence_title">Home Presence</string>
+    <string name="overview_detail_empty">No overview items enabled</string>
     
     <!-- HomeyRepository -->
     <string name="repo_error_not_configured">Homey not configured. Check settings.</string>
@@ -105,9 +96,7 @@
     <string name="repo_error_network">Network error: %s</string>
     <string name="repo_success_flow">Flow started successfully</string>
     <string name="repo_error_flow_trigger_http">HTTP Error %d: unable to start Flow</string>
-    <string name="repo_error_flow_homeyscript_missing">HomeyScript app is not installed on Homey Pro. Please install it from the Homey App Store to trigger flows.</string>
     <string name="repo_error_sync_failed">Sync failed: %s</string>
-    <string name="repo_error_auth_failed">Authentication failed: HTTP %d. Check PAT and Homey ID.</string>
     <string name="repo_error_dashboard_not_found">Dashboard \'%s\' not found.</string>
     <string name="repo_error_dashboards_http">HTTP Error %d: unable to retrieve dashboards.</string>
     <string name="repo_zone_unknown">Unknown</string>
@@ -137,7 +126,6 @@
     <string name="oauth_sign_in_title">Connect to Homey</string>
     <string name="oauth_sign_in_error_title">Connection Error</string>
     <string name="oauth_sign_in_instructions">Scan the QR code to sign in</string>
-    <string name="oauth_sign_in_exchanging">Authorizing — please wait…</string>
     <string name="oauth_sign_in_additional">Expires in: %2$s | Homey ID: %1$s</string>
     <string name="oauth_sign_in_loading">Generating QR code…</string>
     <string name="oauth_sign_in_error">Connection failed. Possible causes:\n• Vehicle offline (no internet)\n• Incorrect Homey ID entered\n• %s not installed on your Homey\n• Homey offline or unreachable</string>
@@ -156,13 +144,19 @@
     <string name="homey_id_setup_confirm">Confirm</string>
     <string name="homey_id_setup_clear">Clear</string>
     <string name="homey_id_setup_error_empty">Homey ID cannot be empty</string>
+    <string name="homey_id_setup_scan">Scan Wi-Fi</string>
+    <string name="homey_id_setup_scan_cancel">Cancel</string>
+    <string name="homey_id_setup_scanning">Searching for Homey on local Wi-Fi…</string>
+    <string name="homey_id_setup_scan_wifi_required">Connect your car to the same Wi-Fi network as Homey to scan.</string>
+    <string name="homey_id_setup_scan_found_single">Homey found: %s</string>
+    <string name="homey_id_setup_scan_found_multi_toast">Found %1$d Homeys. Selected: %2$s</string>
+    <string name="homey_id_setup_scan_found_multi_instructions">Found %1$d Homeys: %2$s (%3$d/%1$d)</string>
+    <string name="homey_id_setup_scan_next_hub">Next (%1$d/%2$d)</string>
+    <string name="homey_id_setup_scan_not_found">No Homey found on the local Wi-Fi network.</string>
 
     <!-- Demo Mode -->
     <string name="demo_hub_name">Homey Demo</string>
-    <string name="demo_mode_active_badge">Demo Mode</string>
     <string name="settings_status_demo">Connected to %s (Demo Mode)</string>
-    <string name="settings_exit_demo">Exit Demo Mode</string>
-    <string name="settings_exit_demo_desc">Return to Homey ID login</string>
     <string name="demo_device_living_light">Living Room Light</string>
     <string name="demo_device_kitchen_light">Kitchen Spotlight</string>
     <string name="demo_device_garden_light">Garden Light</string>
@@ -203,23 +197,17 @@
     <string name="geofence_channel_name">Home Proximity Alerts</string>
     <string name="geofence_channel_desc">Notifications when arriving or leaving home</string>
     <string name="geofence_notif_departure_title">You left home</string>
-    <string name="geofence_notif_departure_title_hub">Departure from %s</string>
     <string name="geofence_notif_departure_single">%s is still open</string>
     <string name="geofence_notif_departure_multi">%d barriers are still open</string>
     <string name="geofence_notif_arrival_title">Near home</string>
-    <string name="geofence_notif_arrival_title_hub">Near %s</string>
     <string name="geofence_notif_arrival_single">%s is closed</string>
     <string name="geofence_notif_arrival_multi">%d barriers are closed</string>
     <string name="geofence_action_close">Close %s</string>
     <string name="geofence_action_lock">Lock %s</string>
     <string name="geofence_action_open">Open %s</string>
     <string name="geofence_action_unlock">Unlock %s</string>
-    <string name="geofence_action_close_all">Close all</string>
-    <string name="geofence_action_open_all">Open all</string>
-    <string name="geofence_notif_auto_closed">Closed automatically: %s &#10003;</string>
     <string name="geofence_action_done">%s &#10003;</string>
     <string name="geofence_action_failed">%s failed</string>
-    <string name="geofence_action_already_done">%s already done</string>
 
     <!-- PermissionScreen (Google Play Compliant Prominent Disclosure) -->
     <string name="permission_screen_title">Location &amp; Smart Alerts</string>
@@ -233,7 +221,6 @@
     <string name="permission_btn_not_now">No thanks</string>
 
     <!-- Settings Geofence Section -->
-    <string name="settings_geofence_section">Home Location &amp; Smart Alerts</string>
     <string name="settings_geofence_status_title">Proximity Alerts</string>
     <string name="settings_geofence_status_active">Active (%1$.0fm radius)</string>
     <string name="settings_geofence_status_foreground_only">Active (%1$.0fm radius - Foreground only)</string>
@@ -242,8 +229,6 @@
     <string name="settings_geofence_status_no_perm">Permissions required</string>
     <string name="settings_geofence_upgrade_bg_title">Enable Background Alerts</string>
     <string name="settings_geofence_upgrade_bg_desc">Allow location all the time to receive alerts when app is closed</string>
-    <string name="settings_geofence_auto_close_title">Auto-Close on Departure</string>
-    <string name="settings_geofence_auto_close_desc">Automatically close open barriers when leaving home</string>
     <string name="settings_home_location_title">Home Location</string>
     <string name="settings_home_location_active">Active (Lat: %1$.5f, Lng: %2$.5f)</string>
     <string name="settings_home_location_disabled">Disabled (Tap to activate)</string>
@@ -252,7 +237,6 @@
     <string name="settings_home_location_error_toast">Could not retrieve Home Location from Homey</string>
     <string name="settings_home_location_configure_first_toast">Please activate Home Location first</string>
     <string name="settings_demo_coords_unsupported">Home Location configuration requires a physical Homey hub.</string>
-    <string name="settings_geofence_permissions_btn">Grant Permissions</string>
 
     <!-- AAOS UX & Anti-Lockout (Phase 5) -->
     <string name="startup_connected_toast">Connected to: %s</string>

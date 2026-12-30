@@ -3,8 +3,6 @@ package com.dimapp.android.homeyautomotive.screens.helpers
 import androidx.car.app.CarContext
 import androidx.car.app.annotations.RequiresCarApi
 import androidx.car.app.constraints.ConstraintManager
-import androidx.car.app.model.Action
-import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridSection
@@ -358,7 +356,8 @@ class MainTabRenderer(
         zoneTemperatures: Map<String, Double>,
         avgIndoorTemperature: Double? = null,
         avgOutdoorTemperature: Double? = null,
-        overviewSnapshot: HomeOverviewSnapshot? = null
+        overviewSnapshot: HomeOverviewSnapshot? = null,
+        onOverviewClicked: (() -> Unit)? = null
     ): Template {
         val templateBuilder = ListTemplate.Builder()
         val visibleDevices = devices.filter { !it.isHidden && !it.isGroupMember }
@@ -390,7 +389,7 @@ class MainTabRenderer(
             val overviewRow = _buildCompactHomeOverviewRow(
                 visibleDevices = visibleDevices,
                 snapshot = effectiveSnapshot,
-                onClick = null
+                onClick = onOverviewClicked
             )
             if (overviewRow != null) {
                 val itemList = ItemList.Builder().addItem(overviewRow).build()
@@ -584,54 +583,6 @@ class MainTabRenderer(
             )
 
             if (hitLimit) break
-        }
-
-        return templateBuilder.build()
-    }
-
-    /**
-     * Builds a sectioned list of devices grouped by zone for category tabs (Locks/Lights).
-     *
-     * Public method.
-     *
-     * @param filteredDevices Pre-filtered device list for the category.
-     * @param emptyMessage Message displayed when no devices are present.
-     * @return [Template] containing the category list.
-     * @example
-     * val template = renderer.buildCategoryList(lights, "No lights found")
-     */
-    fun buildCategoryList(filteredDevices: List<HomeyDevice>, emptyMessage: String): Template {
-        val templateBuilder = ListTemplate.Builder()
-
-        if (filteredDevices.isEmpty()) {
-            templateBuilder.setSingleList(
-                ItemList.Builder()
-                    .setNoItemsMessage(emptyMessage)
-                    .build()
-            )
-            return templateBuilder.build()
-        }
-
-        val groupedDevices = filteredDevices.groupBy { it.zoneName }
-        val sortedGroups = groupedDevices.entries.sortedBy { entry ->
-            entry.value.firstOrNull()?.zoneOrder ?: Int.MAX_VALUE
-        }
-
-        sortedGroups.forEach { (zone, zoneDevices) ->
-            val itemListBuilder = ItemList.Builder()
-            zoneDevices.forEach { device ->
-                itemListBuilder.addItem(_buildDeviceRow(device))
-            }
-
-            // Apply safe Unicode En-Space indentation to category headers as well
-            val safeZoneTitle = "\u2002" + zone.uppercase()
-
-            templateBuilder.addSectionedList(
-                SectionedItemList.create(
-                    itemListBuilder.build(),
-                    safeZoneTitle
-                )
-            )
         }
 
         return templateBuilder.build()
@@ -959,13 +910,15 @@ class MainTabRenderer(
      * Builds an enriched room header title incorporating safe Unicode En-Space indentation (`\u2002`),
      * the active zone presence indicator (` ●`), and room average temperature if available.
      *
-     * Private method.
-     *
      * @private
      * @param zoneName The room or zone name.
      * @param zoneDevices The devices belonging to this room.
      * @param avgTemp The average temperature of the room in Celsius, if available.
      * @return [CharSequence] formatted text for section display.
+     * @example
+     * ```kotlin
+     * val title = _buildZoneHeaderTitle("Living Room", devices, 21.5)
+     * ```
      */
     private fun _buildZoneHeaderTitle(
         zoneName: String,
@@ -983,6 +936,17 @@ class MainTabRenderer(
         return prefix + name + presence + tempText
     }
 
+    /**
+     * Builds a [GridItem] representation for a single smart home device with its status badge.
+     *
+     * @private
+     * @param device The [HomeyDevice] to render.
+     * @return Configured [GridItem] that triggers [onToggleRequested] when tapped.
+     * @example
+     * ```kotlin
+     * val item = _buildDeviceGridItem(device)
+     * ```
+     */
     private fun _buildDeviceGridItem(device: HomeyDevice): GridItem {
         return GridItem.Builder()
             .setTitle(device.name)
@@ -1030,6 +994,17 @@ class MainTabRenderer(
         return itemBuilder.build()
     }
 
+    /**
+     * Builds a [Row] representation for a single smart home device in the Devices list.
+     *
+     * @private
+     * @param device The [HomeyDevice] to render.
+     * @return Configured [Row] that triggers [onToggleRequested] when tapped.
+     * @example
+     * ```kotlin
+     * val row = _buildDeviceRow(device)
+     * ```
+     */
     private fun _buildDeviceRow(device: HomeyDevice): Row {
         return Row.Builder()
             .setTitle(device.name)
@@ -1039,6 +1014,17 @@ class MainTabRenderer(
             .build()
     }
 
+    /**
+     * Resolves the localized state label (`On`/`Off`, `Open`/`Closed`, or `Unavailable`) for a device.
+     *
+     * @private
+     * @param device The [HomeyDevice] whose state label is requested.
+     * @return Localized human-readable state string.
+     * @example
+     * ```kotlin
+     * val label = _getStateLabel(device)
+     * ```
+     */
     private fun _getStateLabel(device: HomeyDevice): String {
         return when {
             !device.isAvailable -> carContext.getString(R.string.device_state_unavailable)

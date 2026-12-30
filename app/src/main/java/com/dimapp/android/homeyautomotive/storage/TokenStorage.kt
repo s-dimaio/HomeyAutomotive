@@ -2,6 +2,7 @@ package com.dimapp.android.homeyautomotive.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 import androidx.annotation.Keep
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
@@ -10,6 +11,7 @@ import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 
+private const val _TAG = "TokenStorage"
 private const val PREFS_FILE_NAME = "homey_secure_prefs"
 
 // Active hub and multi-hub tokens map
@@ -17,9 +19,6 @@ private const val KEY_HUB_TOKENS = "hub_tokens_json"
 private const val KEY_ACTIVE_HOMEY_ID = "active_homey_id"
 private const val KEY_ACTIVE_HOMEY_NAME = "active_homey_name"
 private const val KEY_ACTIVE_HOMEY_API_URL = "active_homey_api_url"
-
-// OAuth2 session state
-private const val KEY_OAUTH_STATE = "oauth_state"
 
 // User profile (display name only)
 private const val KEY_USER_NAME = "user_name"
@@ -33,7 +32,6 @@ private const val KEY_SYNC_INTERVAL     = "homey_sync_interval"
 private const val KEY_HOME_LAT            = "home_lat"
 private const val KEY_HOME_LNG            = "home_lng"
 private const val KEY_GEOFENCE_ENABLED    = "geofence_enabled"
-private const val KEY_GEOFENCE_AUTO_CLOSE = "geofence_auto_close"
 private const val KEY_GEOFENCE_RADIUS     = "geofence_radius"
 private const val KEY_LAST_FENCE_EVENT    = "last_fence_event"
 private const val KEY_GEOFENCE_BARRIER_IDS = "geofence_barrier_ids"
@@ -88,32 +86,32 @@ class TokenStorage(private val context: Context) {
     private val prefs: SharedPreferences by lazy { _buildEncryptedPrefs() }
 
     private val gson = Gson()
+    private val _cacheLock = Any()
 
-    // ── Public Methods — OAuth2 State ────────────────────────────────────────
+    /** In-memory cache of the decrypted multi-hub token map to avoid repeated AES/Gson overhead. */
+    @Volatile
+    private var _hubTokensCache: Map<String, HubTokenEntry>? = null
+
+    // ── Public Methods — Multi-Hub Token Management ───────────────────────────────
 
     /**
-     * Saves the temporary OAuth2 `state` parameter used for CSRF protection.
-     * Must be cleared (via [clearOAuthState]) after successful validation.
+     * Clears all stored authentication data, active hub selection, and the in-memory token cache.
+     *
+     * @public
+     * @example
+     * ```kotlin
+     * storage.clearAllAuth()
+     * ```
      */
-    fun saveOAuthState(state: String) {
-        prefs.edit().putString(KEY_OAUTH_STATE, state).apply()
-    }
-
-    /** Retrieves the saved OAuth2 `state` parameter. */
-    fun getOAuthState(): String? = prefs.getString(KEY_OAUTH_STATE, null)
-
-    /** Removes the temporary OAuth2 `state` parameter after successful validation. */
-    fun clearOAuthState() {
-        prefs.edit().remove(KEY_OAUTH_STATE).apply()
-    }
-
     fun clearAllAuth() {
+        synchronized(_cacheLock) {
+            _hubTokensCache = emptyMap()
+        }
         prefs.edit()
             .remove(KEY_HUB_TOKENS)
             .remove(KEY_ACTIVE_HOMEY_ID)
             .remove(KEY_ACTIVE_HOMEY_NAME)
             .remove(KEY_ACTIVE_HOMEY_API_URL)
-            .remove(KEY_OAUTH_STATE)
             .remove(KEY_USER_NAME)
             .remove(KEY_IS_DEMO_MODE)
             .remove("${KEY_HOME_LAT}_demo")
@@ -125,31 +123,64 @@ class TokenStorage(private val context: Context) {
             .apply()
     }
 
-    // ── Public Methods — Multi-Hub Token Management ───────────────────────────────
-
     /**
-     * Retrieves the map of all authenticated hubs.
+     * Retrieves the map of all authenticated hubs from the in-memory cache,
+     * reading and decrypting from [EncryptedSharedPreferences] only on first access.
+     *
+     * @public
+     * @return Immutable map of Homey ID to [HubTokenEntry].
+     * @example
+     * ```kotlin
+     * val hubs = storage.getAllHubTokens()
+     * ```
      */
     fun getAllHubTokens(): Map<String, HubTokenEntry> {
-        val json = prefs.getString(KEY_HUB_TOKENS, null) ?: return emptyMap()
-        val type = object : TypeToken<Map<String, HubTokenEntry>>() {}.type
-        return try {
-            val map: Map<String, HubTokenEntry>? = gson.fromJson(json, type)
-            map?.filterValues { it.sessionToken != null && it.name != null && it.apiUrl != null } ?: emptyMap()
-        } catch (e: Exception) {
-            emptyMap()
+        _hubTokensCache?.let { return it }
+        return synchronized(_cacheLock) {
+            _hubTokensCache?.let { return it }
+            val json = prefs.getString(KEY_HUB_TOKENS, null)
+            val loaded = if (json == null) {
+                emptyMap()
+            } else {
+                val type = object : TypeToken<Map<String, HubTokenEntry>>() {}.type
+                try {
+                    val map: Map<String, HubTokenEntry>? = gson.fromJson(json, type)
+                    map?.filterValues { it.sessionToken != null && it.name != null && it.apiUrl != null } ?: emptyMap()
+                } catch (e: Exception) {
+                    Log.e(_TAG, "[TokenStorage:getAllHubTokens] Failed to parse stored hub tokens: ${e.message}")
+                    emptyMap()
+                }
+            }
+            _hubTokensCache = loaded
+            loaded
         }
     }
 
     /**
      * Retrieves the token entry for a specific hub.
+     *
+     * @public
+     * @param homeyId Target hub identifier.
+     * @return The [HubTokenEntry] if present, or `null`.
+     * @example
+     * ```kotlin
+     * val entry = storage.getHubToken(homeyId)
+     * ```
      */
     fun getHubToken(homeyId: String): HubTokenEntry? {
         return getAllHubTokens()[homeyId]
     }
 
     /**
-     * Returns true if the specified hub has tokens stored.
+     * Returns `true` if the specified hub has tokens stored.
+     *
+     * @public
+     * @param homeyId Target hub identifier.
+     * @return `true` if authenticated tokens exist for [homeyId].
+     * @example
+     * ```kotlin
+     * val authenticated = storage.isHubAuthenticated(homeyId)
+     * ```
      */
     fun isHubAuthenticated(homeyId: String): Boolean {
         return getHubToken(homeyId) != null
@@ -173,8 +204,13 @@ class TokenStorage(private val context: Context) {
      * ```
      */
     fun removeHubToken(homeyId: String): Boolean {
-        val tokensMap = getAllHubTokens().toMutableMap()
-        tokensMap.remove(homeyId)
+        val updatedMap = synchronized(_cacheLock) {
+            val tokensMap = getAllHubTokens().toMutableMap()
+            tokensMap.remove(homeyId)
+            val snapshot = tokensMap.toMap()
+            _hubTokensCache = snapshot
+            snapshot
+        }
 
         val editor = prefs.edit()
         editor.remove("${KEY_HOME_LAT}_$homeyId")
@@ -189,18 +225,18 @@ class TokenStorage(private val context: Context) {
             editor.remove(KEY_IS_DEMO_MODE)
         }
 
-        if (tokensMap.isEmpty()) {
+        if (updatedMap.isEmpty()) {
             editor.apply()
             clearAllAuth()
             return false
         }
 
         val wasActive = getSelectedHomeyId() == homeyId
-        editor.putString(KEY_HUB_TOKENS, gson.toJson(tokensMap))
+        editor.putString(KEY_HUB_TOKENS, gson.toJson(updatedMap))
 
         if (wasActive) {
             // Auto-switch to the first remaining hub
-            val (newId, newEntry) = tokensMap.entries.first()
+            val (newId, newEntry) = updatedMap.entries.first()
             editor
                 .putString(KEY_ACTIVE_HOMEY_ID, newId)
                 .putString(KEY_ACTIVE_HOMEY_NAME, newEntry.name)
@@ -212,28 +248,45 @@ class TokenStorage(private val context: Context) {
     }
 
     /**
-     * Submits a fresh token for a hub, implicitly making it the active hub if saveAsActive is true.
-     * Clears any active re-authentication flags for this hub.
+     * Stores fresh tokens for a hub, optionally marking it as the active hub,
+     * and clears any active re-authentication flags for that hub.
+     *
+     * @public
+     * @param homeyId Target hub identifier.
+     * @param name Display name of the hub.
+     * @param sessionToken Scoped user session token.
+     * @param refreshSecret Athom Cloud refresh token for silent rotation.
+     * @param apiUrl Base REST API URL for the hub.
+     * @param saveAsActive When `true`, also updates the active hub selection.
+     * @example
+     * ```kotlin
+     * storage.saveHubToken(hubId, "Home", sessionToken, refreshToken, apiUrl, saveAsActive = true)
+     * ```
      */
     fun saveHubToken(homeyId: String, name: String, sessionToken: String, refreshSecret: String, apiUrl: String, saveAsActive: Boolean = true) {
-        val tokensMap = getAllHubTokens().toMutableMap()
-        tokensMap[homeyId] = HubTokenEntry(
-            sessionToken = sessionToken,
-            refreshSecret = refreshSecret,
-            name = name,
-            apiUrl = apiUrl,
-            isReauthRequired = false,
-            reauthReason = null
-        )
-        
-        val editor = prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(tokensMap))
-        
+        val snapshot = synchronized(_cacheLock) {
+            val tokensMap = getAllHubTokens().toMutableMap()
+            tokensMap[homeyId] = HubTokenEntry(
+                sessionToken = sessionToken,
+                refreshSecret = refreshSecret,
+                name = name,
+                apiUrl = apiUrl,
+                isReauthRequired = false,
+                reauthReason = null
+            )
+            val copy = tokensMap.toMap()
+            _hubTokensCache = copy
+            copy
+        }
+
+        val editor = prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(snapshot))
+
         if (saveAsActive) {
             editor.putString(KEY_ACTIVE_HOMEY_ID, homeyId)
                 .putString(KEY_ACTIVE_HOMEY_NAME, name)
                 .putString(KEY_ACTIVE_HOMEY_API_URL, apiUrl)
         }
-        
+
         editor.apply()
     }
 
@@ -243,13 +296,22 @@ class TokenStorage(private val context: Context) {
      * @public
      * @param homeyId The ID of the target hub.
      * @param required Whether re-authentication is required.
-     * @param reason The diagnostic reason (e.g. "COMPANION_UPDATED" or "EXPIRED").
+     * @param reason The diagnostic reason (e.g. `"COMPANION_UPDATED"` or `"EXPIRED"`).
+     * @example
+     * ```kotlin
+     * storage.setReauthRequired(homeyId, true, "EXPIRED")
+     * ```
      */
     fun setReauthRequired(homeyId: String, required: Boolean, reason: String? = null) {
-        val tokensMap = getAllHubTokens().toMutableMap()
-        val entry = tokensMap[homeyId] ?: return
-        tokensMap[homeyId] = entry.copy(isReauthRequired = required, reauthReason = if (required) reason else null)
-        prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(tokensMap)).apply()
+        val snapshot = synchronized(_cacheLock) {
+            val tokensMap = getAllHubTokens().toMutableMap()
+            val entry = tokensMap[homeyId] ?: return
+            tokensMap[homeyId] = entry.copy(isReauthRequired = required, reauthReason = if (required) reason else null)
+            val copy = tokensMap.toMap()
+            _hubTokensCache = copy
+            copy
+        }
+        prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(snapshot)).apply()
     }
 
     /**
@@ -293,12 +355,17 @@ class TokenStorage(private val context: Context) {
      */
     fun updateHubName(homeyId: String, newName: String): Boolean {
         if (homeyId == "demo" || newName.isBlank()) return false
-        val tokensMap = getAllHubTokens().toMutableMap()
-        val entry = tokensMap[homeyId] ?: return false
-        if (entry.name == newName) return false
+        val snapshot = synchronized(_cacheLock) {
+            val tokensMap = getAllHubTokens().toMutableMap()
+            val entry = tokensMap[homeyId] ?: return false
+            if (entry.name == newName) return false
 
-        tokensMap[homeyId] = entry.copy(name = newName)
-        val editor = prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(tokensMap))
+            tokensMap[homeyId] = entry.copy(name = newName)
+            val copy = tokensMap.toMap()
+            _hubTokensCache = copy
+            copy
+        }
+        val editor = prefs.edit().putString(KEY_HUB_TOKENS, gson.toJson(snapshot))
         if (getSelectedHomeyId() == homeyId) {
             editor.putString(KEY_ACTIVE_HOMEY_NAME, newName)
         }
@@ -309,19 +376,15 @@ class TokenStorage(private val context: Context) {
     // ── Public Methods — Active Homey Selection ───────────────────────────────
 
     /**
-     * Saves the active Homey selection details without requiring tokens yet.
-     * Used during initial setup before OAuth2 is completed.
-     */
-    fun saveSelectedHomey(id: String, name: String, apiUrl: String) {
-        prefs.edit()
-            .putString(KEY_ACTIVE_HOMEY_ID, id)
-            .putString(KEY_ACTIVE_HOMEY_NAME, name)
-            .putString(KEY_ACTIVE_HOMEY_API_URL, apiUrl)
-            .apply()
-    }
-
-    /**
      * Switches the active Homey hub. The hub MUST already have tokens stored.
+     *
+     * @public
+     * @param homeyId Target hub identifier.
+     * @return `true` if the hub existed and was activated, `false` otherwise.
+     * @example
+     * ```kotlin
+     * val switched = storage.switchActiveHomey(homeyId)
+     * ```
      */
     fun switchActiveHomey(homeyId: String): Boolean {
         val entry = getHubToken(homeyId) ?: return false
@@ -333,17 +396,67 @@ class TokenStorage(private val context: Context) {
         return true
     }
 
+    /**
+     * Returns the currently selected Homey hub ID, or `null` if none is active.
+     *
+     * @public
+     * @return Active hub ID string or `null`.
+     * @example
+     * ```kotlin
+     * val hubId = storage.getSelectedHomeyId()
+     * ```
+     */
     fun getSelectedHomeyId(): String? = prefs.getString(KEY_ACTIVE_HOMEY_ID, null)
-    
+
+    /**
+     * Returns the display name of the currently selected Homey hub, or `null`.
+     *
+     * @public
+     * @return Active hub name string or `null`.
+     * @example
+     * ```kotlin
+     * val name = storage.getSelectedHomeyName()
+     * ```
+     */
     fun getSelectedHomeyName(): String? = prefs.getString(KEY_ACTIVE_HOMEY_NAME, null)
-    
+
+    /**
+     * Returns the base REST API URL of the currently selected Homey hub, or `null`.
+     *
+     * @public
+     * @return Base API URL string or `null`.
+     * @example
+     * ```kotlin
+     * val url = storage.getSelectedHomeyApiUrl()
+     * ```
+     */
     fun getSelectedHomeyApiUrl(): String? = prefs.getString(KEY_ACTIVE_HOMEY_API_URL, null)
 
+    /**
+     * Returns `true` when an active hub is selected and has authenticated tokens stored.
+     *
+     * @public
+     * @return `true` if the app is configured and ready for API calls.
+     * @example
+     * ```kotlin
+     * if (storage.isConfigured()) { /* proceed */ }
+     * ```
+     */
     fun isConfigured(): Boolean {
         val activeId = getSelectedHomeyId() ?: return false
         return isHubAuthenticated(activeId)
     }
 
+    /**
+     * Returns the base REST API URL for the active Homey hub (alias for [getSelectedHomeyApiUrl]).
+     *
+     * @public
+     * @return Base API URL string or `null`.
+     * @example
+     * ```kotlin
+     * val baseUrl = storage.getBaseUrl()
+     * ```
+     */
     fun getBaseUrl(): String? = getSelectedHomeyApiUrl()
 
     // ── Public Methods — Active Hub Session Tokens ─────────────────────────────
@@ -380,6 +493,10 @@ class TokenStorage(private val context: Context) {
      * @param homeyId The target hub ID.
      * @param newSessionToken The updated session token.
      * @param newRefreshSecret The updated refresh secret.
+     * @example
+     * ```kotlin
+     * storage.updateHubTokens(hubId, newToken, newRefresh)
+     * ```
      */
     fun updateHubTokens(homeyId: String, newSessionToken: String, newRefreshSecret: String) {
         val entry = getHubToken(homeyId) ?: return
@@ -396,16 +513,7 @@ class TokenStorage(private val context: Context) {
         )
     }
 
-    /**
-     * Overwrites the stored session token and refresh secret ONLY for the currently active hub.
-     * Used exclusively during silent token rotation (`/auth/refresh`).
-     */
-    fun updateActiveHubTokens(newSessionToken: String, newRefreshSecret: String) {
-        val activeId = getSelectedHomeyId() ?: return
-        updateHubTokens(activeId, newSessionToken, newRefreshSecret)
-    }
-
-    // ── Public Methods — User and Homeys List (Persisted on first login) ──────
+    // ── Public Methods — User Profile ────────────────────────────────────────
 
     /**
      * Saves the display name of the authenticated user.
@@ -415,14 +523,16 @@ class TokenStorage(private val context: Context) {
      *
      * @public
      * @param name The Athom account display name (e.g. "John Doe").
+     * @example
+     * ```kotlin
+     * storage.saveUserProfile("John Doe")
+     * ```
      */
     fun saveUserProfile(name: String?) {
         prefs.edit()
             .putString(KEY_USER_NAME, name ?: "Homey User")
             .apply()
     }
-
-    fun getUserName(): String? = prefs.getString(KEY_USER_NAME, null)
 
 
 
@@ -574,25 +684,16 @@ class TokenStorage(private val context: Context) {
     }
 
     /**
-     * Checks if automatic closure of barriers on departure is enabled.
-     * Currently forced to false as automated actions will be handled via Homey Flow triggers.
-     */
-    fun isGeofenceAutoCloseEnabled(): Boolean = false
-
-    /**
-     * Sets whether automatic closure of barriers on departure is enabled.
-     */
-    fun setGeofenceAutoCloseEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_GEOFENCE_AUTO_CLOSE, enabled).apply()
-    }
-
-    /**
      * Retrieves the configured geofence radius in meters for the specified hub (or active hub).
      * Defaults to 300m if not configured.
      *
      * @public
      * @param hubId Optional target hub ID. Defaults to active hub.
      * @return Radius in meters.
+     * @example
+     * ```kotlin
+     * val radius = storage.getGeofenceRadius()
+     * ```
      */
     fun getGeofenceRadius(hubId: String? = null): Float {
         val target = hubId ?: getSelectedHomeyId() ?: return 300f
@@ -605,6 +706,10 @@ class TokenStorage(private val context: Context) {
      * @public
      * @param radius Radius in meters (e.g. 100f, 200f, 300f).
      * @param hubId Optional target hub ID. Defaults to active hub.
+     * @example
+     * ```kotlin
+     * storage.setGeofenceRadius(200f)
+     * ```
      */
     fun setGeofenceRadius(radius: Float, hubId: String? = null) {
         val target = hubId ?: getSelectedHomeyId()
@@ -616,16 +721,18 @@ class TokenStorage(private val context: Context) {
     }
 
     /**
-     * Records a log stamp for the last detected geofence event.
+     * Records a short timestamped summary for the last detected geofence event.
+     *
+     * @public
+     * @param eventDescription Formatted event description (e.g. `"ENTER at 12:30"`).
+     * @example
+     * ```kotlin
+     * storage.setLastFenceEvent("ENTER at 12:30")
+     * ```
      */
     fun setLastFenceEvent(eventDescription: String) {
         prefs.edit().putString(KEY_LAST_FENCE_EVENT, eventDescription).apply()
     }
-
-    /**
-     * Retrieves the last recorded geofence event description.
-     */
-    fun getLastFenceEvent(): String? = prefs.getString(KEY_LAST_FENCE_EVENT, null)
 
     /**
      * Saves the list of barrier device IDs configured for proximity alerts.
@@ -658,15 +765,26 @@ class TokenStorage(private val context: Context) {
 
     /**
      * Checks whether the app is currently running in mock Demo Mode.
-     * Evaluates dynamically based on whether the active hub is "demo".
+     * Evaluates dynamically based on whether the active hub is `"demo"`.
      *
-     * @return True if in demo mode.
+     * @public
+     * @return `true` if in demo mode.
+     * @example
+     * ```kotlin
+     * if (storage.isDemoMode()) { /* return mock data */ }
+     * ```
      */
     fun isDemoMode(): Boolean = getSelectedHomeyId() == "demo"
 
     /**
      * Activates Demo Mode, registering a mock hub with sample configuration.
      * Note: Home coordinates are intentionally NOT configured in demo mode.
+     *
+     * @public
+     * @example
+     * ```kotlin
+     * storage.enableDemoMode()
+     * ```
      */
     fun enableDemoMode() {
         prefs.edit()
@@ -691,33 +809,15 @@ class TokenStorage(private val context: Context) {
     }
 
     /**
-     * Deactivates Demo Mode and removes the mock hub from storage.
-     */
-    fun clearDemoMode() {
-        prefs.edit()
-            .remove(KEY_IS_DEMO_MODE)
-            .remove("${KEY_HOME_LAT}_demo")
-            .remove("${KEY_HOME_LNG}_demo")
-            .apply()
-        removeHubToken("demo")
-    }
-
-    /**
-     * Clears all stored data (full factory reset).
-     *
-     * @public
-     * @example storage.clearAll()
-     */
-    fun clearAll() {
-        prefs.edit().clear().apply()
-    }
-
-    /**
      * Generates a preference key scoped to the currently active Homey hub.
      *
      * @private
-     * @param baseKey The original setting key (e.g. "home_source").
-     * @return A scoped key (e.g. "home_source_abc123") or the baseKey if no hub is active.
+     * @param baseKey The original setting key (e.g. `"home_source"`).
+     * @return A scoped key (e.g. `"home_source_abc123"`) or [baseKey] if no hub is active.
+     * @example
+     * ```kotlin
+     * val key = _getScopedKey("home_source")
+     * ```
      */
     private fun _getScopedKey(baseKey: String): String {
         val activeId = getSelectedHomeyId() ?: return baseKey
@@ -731,6 +831,10 @@ class TokenStorage(private val context: Context) {
      *
      * @private
      * @return The [SharedPreferences] backed by encryption.
+     * @example
+     * ```kotlin
+     * val encryptedPrefs = _buildEncryptedPrefs()
+     * ```
      */
     private fun _buildEncryptedPrefs(): SharedPreferences {
         val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)

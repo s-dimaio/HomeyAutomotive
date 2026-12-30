@@ -16,10 +16,7 @@ import androidx.car.app.model.signin.SignInTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.dimapp.android.homeyautomotive.R
-import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
-
 import com.dimapp.android.homeyautomotive.storage.HomeSource
-import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import com.dimapp.android.homeyautomotive.core.DependencyManager
 import com.dimapp.android.homeyautomotive.geofence.GeofenceManager
 import com.dimapp.android.homeyautomotive.geofence.GeofenceReceiver
@@ -62,7 +59,12 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
     /**
      * Builds the main settings list template.
      *
+     * @public
      * @return [ListTemplate] with all configuration rows.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
      */
     override fun onGetTemplate(): Template {
         return _buildMainTemplate()
@@ -75,6 +77,10 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
      *
      * @private
      * @return Fully constructed [ListTemplate].
+     * @example
+     * ```kotlin
+     * val template = _buildMainTemplate()
+     * ```
      */
     private fun _buildMainTemplate(): Template {
         val listBuilder = ItemList.Builder()
@@ -274,9 +280,14 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
 
 
     /**
-     * Clears the icon cache and shows a status toast.
+     * Clears the icon disk/memory cache (and triggers RAM [MainTabIconManager] invalidation
+     * via cache generation bump), invalidates device/flow caches, and shows a toast.
      *
      * @private
+     * @example
+     * ```kotlin
+     * _clearIconCache()
+     * ```
      */
     private fun _clearIconCache() {
         scope.launch {
@@ -303,13 +314,16 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
 
     /**
      * Toggles Home Location configuration on user click:
-     * - Active -> Deactivates it: removes the geofence perimeter from Google Play Services, clears saved
-     *   home coordinates from storage, sets proximity alerts to disabled, and silences Homey Flow triggers.
-     * - Inactive -> Activates it: fetches updated home coordinates from Homey Pro, stores them, registers the
-     *   geofence perimeter with Google Play Services (resuming Homey Flow triggers), while keeping in-car proximity
-     *   notifications disabled until explicitly turned on by the user.
+     * - Active -> Deactivates it: removes the geofence perimeter, clears saved coordinates,
+     *   and disables proximity alerts.
+     * - Inactive -> Activates it: fetches updated home coordinates from Homey Pro, stores them,
+     *   and registers the geofence perimeter (keeping in-car alerts off until enabled).
      *
-     * Private method.
+     * @private
+     * @example
+     * ```kotlin
+     * _toggleHomeLocation()
+     * ```
      */
     private fun _toggleHomeLocation() {
         if (storage.isDemoMode()) {
@@ -355,9 +369,11 @@ class SettingsScreen(carContext: CarContext) : Screen(carContext) {
      * Cycles through geofence configuration states upon user click:
      * Disabled -> 100m -> 200m -> 300m -> Disabled.
      *
-     * Private method.
-     * Re-registers or removes the geofence perimeter immediately via [GeofenceManager]
-     * based on the new radius and triggers an in-place template refresh via [invalidate].
+     * @private
+     * @example
+     * ```kotlin
+     * _cycleGeofenceRadius()
+     * ```
      */
     private fun _cycleGeofenceRadius() {
         val isFenceEnabled = storage.isGeofenceEnabled()
@@ -441,6 +457,16 @@ class SettingsInputScreen(
         })
     }
 
+    /**
+     * Builds the [SignInTemplate] input form for editing a validated preference value.
+     *
+     * @public
+     * @return Configured [SignInTemplate] with keyboard input and optional error feedback.
+     * @example
+     * ```kotlin
+     * val template = inputScreen.onGetTemplate()
+     * ```
+     */
     override fun onGetTemplate(): Template {
         val signInMethodBuilder = InputSignInMethod.Builder(object : InputCallback {
             override fun onInputTextChanged(text: String) {

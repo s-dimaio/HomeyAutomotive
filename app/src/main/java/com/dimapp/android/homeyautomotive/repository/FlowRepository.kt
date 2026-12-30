@@ -53,14 +53,14 @@ class FlowRepository(
             ?: return HomeyResult.Error(context.getString(R.string.repo_error_not_configured))
 
         if (!forceRefresh && cachedHubId == currentHubId && cachedFlows != null) {
-            Log.d(TAG, "Returning ${cachedFlows?.size} flows from in-memory cache.")
+            Log.d(TAG, "[FlowRepository:getTriggerableFlows] Returning ${cachedFlows?.size} flows from in-memory cache.")
             return HomeyResult.Success(cachedFlows!!)
         }
 
         val service = _buildService() 
             ?: return HomeyResult.Error(context.getString(R.string.repo_error_not_configured))
 
-        Log.d(TAG, "Fetching flows, advanced flows, and folders from network (forceRefresh=$forceRefresh)...")
+        Log.d(TAG, "[FlowRepository:getTriggerableFlows] Fetching flows, advanced flows, and folders from network (forceRefresh=$forceRefresh)...")
         return try {
             coroutineScope {
                 val flowsDeferred = async { 
@@ -79,7 +79,7 @@ class FlowRepository(
 
                 if (flowsResponse?.isSuccessful != true && advFlowsResponse?.isSuccessful != true) {
                     val code = flowsResponse?.code() ?: advFlowsResponse?.code() ?: 500
-                    Log.e(TAG, "Flows fetch failed: HTTP $code")
+                    Log.e(TAG, "[FlowRepository:getTriggerableFlows] Flows fetch failed: HTTP $code")
                     DiagnosticLogManager.record("Flows", "FAILED: HTTP $code")
                     if (code == 401 && !currentHubId.isNullOrBlank()) {
                         storage.setReauthRequired(currentHubId, true, "EXPIRED")
@@ -123,12 +123,12 @@ class FlowRepository(
 
                 cachedFlows = flows
                 cachedHubId = currentHubId
-                Log.d(TAG, "Fetched and cached ${flows.size} triggerable flows (${standardFlows.size} standard, ${advancedFlows.size} advanced).")
+                Log.d(TAG, "[FlowRepository:getTriggerableFlows] Fetched and cached ${flows.size} triggerable flows (${standardFlows.size} standard, ${advancedFlows.size} advanced).")
                 DiagnosticLogManager.record("Flows", "OK: std=${standardFlows.size}, adv=${advancedFlows.size}")
                 HomeyResult.Success(flows)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Exception during getTriggerableFlows: ${e.message}", e)
+            Log.e(TAG, "[FlowRepository:getTriggerableFlows] Exception: ${e.message}", e)
             DiagnosticLogManager.record("Flows", "EXCEPTION: ${DiagnosticLogManager.classifyException(e)}")
             HomeyResult.Error(context.getString(R.string.repo_error_conn_failed, e.message ?: "Unknown error"))
         }
@@ -143,7 +143,7 @@ class FlowRepository(
      * flowRepo.invalidateCache()
      */
     fun invalidateCache() {
-        Log.d(TAG, "Flow cache invalidated.")
+        Log.d(TAG, "[FlowRepository:invalidateCache] Flow cache invalidated.")
         cachedFlows = null
         cachedHubId = null
     }
@@ -174,7 +174,7 @@ class FlowRepository(
      */
     suspend fun triggerFlow(flowId: String, isAdvanced: Boolean = false): HomeyResult<String> {
         if (storage.isDemoMode()) {
-            Log.d(TAG, "Triggered mock demo flow: $flowId")
+            Log.d(TAG, "[FlowRepository:triggerFlow] Triggered mock demo flow: $flowId")
             return HomeyResult.Success(context.getString(R.string.repo_success_flow))
         }
 
@@ -211,6 +211,10 @@ class FlowRepository(
      *
      * @private
      * @return List of mock [FlowDto] instances organized into folders.
+     * @example
+     * ```kotlin
+     * val demoFlows = _createDemoFlows()
+     * ```
      */
     private fun _createDemoFlows(): List<FlowDto> {
         val automationsFolder = context.getString(R.string.demo_folder_automations)

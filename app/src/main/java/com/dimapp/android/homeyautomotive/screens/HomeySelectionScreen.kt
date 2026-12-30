@@ -1,29 +1,26 @@
 package com.dimapp.android.homeyautomotive.screens
 
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.model.Action
-import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.ParkedOnlyOnClickListener
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
-import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.dimapp.android.homeyautomotive.R
 import com.dimapp.android.homeyautomotive.api.HomeyPayload
+import com.dimapp.android.homeyautomotive.api.SanitizedHttpLogger
 import com.dimapp.android.homeyautomotive.core.DependencyManager
-import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -89,7 +86,12 @@ class HomeySelectionScreen(
     /**
      * Builds the [ListTemplate] with the hub list and management actions.
      *
+     * @public
      * @return The [Template] to render.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
      */
     override fun onGetTemplate(): Template {
         val header = Header.Builder()
@@ -162,14 +164,15 @@ class HomeySelectionScreen(
                 .addText(carContext.getString(R.string.homey_selection_add_hub_desc))
                 .setOnClickListener(
                     ParkedOnlyOnClickListener.create {
-                        // Use a short delay to allow the AAOS host to settle UX restrictions state.
-                        // Without this, the host sometimes throws a false positive 
+                        // Use a lifecycle-bound delay to allow the AAOS host to settle UX restrictions state.
+                        // Without this, the host sometimes throws a false positive
                         // "Sign-in not available while driving" error when pushing a SignInTemplate.
-                        Handler(Looper.getMainLooper()).postDelayed({
+                        scope.launch {
+                            delay(500L)
                             screenManager.push(
                                 HomeyIdSetupScreen(carContext = carContext, isAddingHub = true)
                             )
-                        }, 500)
+                        }
                     }
                 )
                 .build()
@@ -194,6 +197,10 @@ class HomeySelectionScreen(
      * On single-hub first run ([showBackButton] = `false`), auto-navigates to [MainTabScreen].
      *
      * @private
+     * @example
+     * ```kotlin
+     * _loadHomeys()
+     * ```
      */
     private fun _loadHomeys() {
         if (isRedirecting) return
@@ -205,41 +212,48 @@ class HomeySelectionScreen(
             HomeyPayload(id, name, apiUrl)
         }
 
-        Log.d(TAG, "Loaded ${homeys.size} Homey hub(s) from storage. Redirecting check...")
+        Log.d(TAG, "[HomeySelectionScreen:_loadHomeys] Loaded ${homeys.size} Homey hub(s) from storage.")
 
         if (homeys.isEmpty()) {
-            // No hubs at all — go directly to initial setup with a tiny delay
+            // No hubs at all — go directly to initial setup with a lifecycle-bound delay
             // to allow AAOS host to settle and prevent 'Sign-in not available' alert
             isRedirecting = true
-            Log.d(TAG, "No hubs found — setting up redirection delay.")
-            Handler(Looper.getMainLooper()).postDelayed({
-                Log.d(TAG, "Executing delayed redirection to HomeyIdSetupScreen.")
+            Log.d(TAG, "[HomeySelectionScreen:_loadHomeys] No hubs found — scheduling redirection.")
+            scope.launch {
+                delay(500L)
+                Log.d(TAG, "[HomeySelectionScreen:_loadHomeys] Executing delayed redirection to HomeyIdSetupScreen.")
                 screenManager.push(HomeyIdSetupScreen(carContext = carContext, isAddingHub = false))
-            }, 500)
+            }
             return
         }
 
-        // Auto-select and navigate to Home if we are already authenticated 
+        // Auto-select and navigate to Home if we are already authenticated
         // and NOT explicitly managing the hub list.
         if (homeys.any { it.id == storage.getSelectedHomeyId() } && !showBackButton) {
-            Log.d(TAG, "Already authenticated — setting up auto-navigation delay for MainTabScreen.")
+            Log.d(TAG, "[HomeySelectionScreen:_loadHomeys] Already authenticated — scheduling auto-navigation.")
             isRedirecting = true
-            Handler(Looper.getMainLooper()).postDelayed({
-                Log.d(TAG, "Executing delayed auto-navigation to MainTabScreen.")
+            scope.launch {
+                delay(500L)
+                Log.d(TAG, "[HomeySelectionScreen:_loadHomeys] Executing delayed auto-navigation to MainTabScreen.")
                 screenManager.push(MainTabScreen(carContext))
-            }, 500)
+            }
         } else {
             invalidate()
         }
     }
 
     /**
-     * Synchronizes the user-defined hub display names (e.g., "Veggia", "Modena") in the background.
+     * Synchronizes the user-defined hub display names in the background.
      *
-     * Private method.
-     * Queries /manager/system/name or /manager/system for each authenticated hub
-     * and updates [TokenStorage] if the retrieved name differs from the current entry.
-     * If any name is updated, refreshes the local hub list and invalidates the template.
+     * Queries `/manager/system/name` or `/manager/system` for each authenticated hub
+     * and updates [com.dimapp.android.homeyautomotive.storage.TokenStorage] if the
+     * retrieved name differs from the current entry.
+     *
+     * @private
+     * @example
+     * ```kotlin
+     * _syncHubNames()
+     * ```
      */
     private fun _syncHubNames() {
         val authHubs = storage.getAllHubTokens()
@@ -249,15 +263,16 @@ class HomeySelectionScreen(
                 if (id == "demo") continue
                 val token = entry.sessionToken ?: continue
                 val apiUrl = entry.apiUrl ?: continue
+                val maskedId = SanitizedHttpLogger.maskId(id)
                 try {
                     val realName = authRepo.fetchHubSystemName(apiUrl, token)
                     if (!realName.isNullOrBlank() && realName != entry.name) {
-                        Log.i(TAG, "[HomeySelectionScreen:_syncHubNames] Hub $id name updated: '${entry.name}' -> '$realName'")
+                        Log.i(TAG, "[HomeySelectionScreen:_syncHubNames] Hub $maskedId name updated: '${entry.name}' -> '$realName'")
                         val updated = storage.updateHubName(id, realName)
                         if (updated) anyUpdated = true
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "[HomeySelectionScreen:_syncHubNames] Failed to fetch name for hub $id: ${e.message}")
+                    Log.w(TAG, "[HomeySelectionScreen:_syncHubNames] Failed to fetch name for hub $maskedId: ${e.message}")
                 }
             }
             if (anyUpdated) {

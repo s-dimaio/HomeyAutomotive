@@ -21,12 +21,17 @@ abstract class HomeyBaseRepository(
 ) {
 
     /**
-     * Retrieves the [HomeyApiService] from the [DependencyManager].
-     * 
-     * This ensures that the service is always correctly configured for the currently 
-     * selected hub and shares the application-wide OkHttpClient.
+     * Retrieves the [HomeyApiService] from [com.dimapp.android.homeyautomotive.core.DependencyManager].
      *
+     * Ensures that the service is always configured for the currently selected hub and shares
+     * the application-wide [okhttp3.OkHttpClient].
+     *
+     * @private
      * @return A configured [HomeyApiService], or `null` if no Homey hub is selected.
+     * @example
+     * ```kotlin
+     * val service = _buildService() ?: return HomeyResult.Error("Not configured")
+     * ```
      */
     protected fun _buildService(): HomeyApiService? {
         return com.dimapp.android.homeyautomotive.core.DependencyManager.getApiService(context)

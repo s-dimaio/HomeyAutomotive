@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
 }
@@ -15,8 +13,8 @@ android {
         applicationId = "com.dimapp.android.homeyautomotive"
         minSdk = 29
         targetSdk = 36
-        versionCode = 56
-        versionName = "1.11.0"
+        versionCode = 59
+        versionName = "1.12.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

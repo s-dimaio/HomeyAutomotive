@@ -3,7 +3,6 @@ package com.dimapp.android.homeyautomotive.repository
 import android.content.Context
 import android.util.Log
 import com.dimapp.android.homeyautomotive.R
-import com.dimapp.android.homeyautomotive.repository.models.HomeyDashboard
 import com.dimapp.android.homeyautomotive.repository.models.HomeyResult
 import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
 import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
@@ -36,53 +35,6 @@ class DashboardRepository(
 ) : HomeyBaseRepository(context, storage, authRepo) {
 
     /**
-     * Returns all custom dashboards provided by the Homey AAOS Companion App.
-     *
-     * Public method.
-     *
-     * @return [HomeyResult.Success] containing available [HomeyDashboard] entries, or [HomeyResult.Error].
-     * @example
-     * val result = dashboardRepo.getDashboards()
-     */
-    suspend fun getDashboards(): HomeyResult<List<HomeyDashboard>> {
-        if (storage.isDemoMode()) {
-            return HomeyResult.Success(
-                listOf(
-                    HomeyDashboard(
-                        id = "demo_dashboard",
-                        name = context.getString(R.string.source_dashboard_title)
-                    )
-                )
-            )
-        }
-
-        val service = _buildService() ?: return HomeyResult.Error(context.getString(R.string.repo_error_not_configured))
-
-        return try {
-            val response = service.getDashboards()
-            if (!response.isSuccessful) {
-                val errorBody = response.errorBody()?.string() ?: "no body"
-                Log.e("DashboardRepository", "[DashboardRepository:getDashboards] HTTP ${response.code()} - error body: $errorBody")
-                return HomeyResult.Error(context.getString(R.string.repo_error_dashboards_http, response.code()))
-            }
-
-            val dashboards = (response.body() ?: emptyMap())
-                .values
-                .map {
-                    HomeyDashboard(
-                        id = it.id,
-                        name = context.getString(R.string.source_dashboard_title)
-                    )
-                }
-                .sortedBy { it.name }
-
-            HomeyResult.Success(dashboards)
-        } catch (e: Exception) {
-            HomeyResult.Error(context.getString(R.string.repo_error_conn_failed, e.message ?: "Unknown error"))
-        }
-    }
-
-    /**
      * Retrieves both device UUIDs (`"devices_custom"`) and flow UUIDs (`"flows_custom"`)
      * belonging to the given virtual dashboard in a single HTTP request.
      *
@@ -91,7 +43,9 @@ class DashboardRepository(
      * @param dashboardId Virtual dashboard identifier.
      * @return [HomeyResult.Success] containing [HomeyDashboardContent], or [HomeyResult.Error].
      * @example
+     * ```kotlin
      * val contentResult = dashboardRepo.getDashboardContent("virtual-aaos-home")
+     * ```
      */
     suspend fun getDashboardContent(dashboardId: String): HomeyResult<HomeyDashboardContent> {
         if (storage.isDemoMode()) {
@@ -142,23 +96,6 @@ class DashboardRepository(
         } catch (e: Exception) {
             DiagnosticLogManager.record("Dashboard", "EXCEPTION: ${DiagnosticLogManager.classifyException(e)}")
             HomeyResult.Error(context.getString(R.string.repo_error_conn_failed, e.message ?: "Unknown error"))
-        }
-    }
-
-    /**
-     * Retrieves the set of device UUIDs that belong to a given dashboard's widgets.
-     *
-     * Public method.
-     *
-     * @param dashboardId Virtual dashboard identifier.
-     * @return [HomeyResult.Success] containing device UUIDs, or [HomeyResult.Error].
-     * @example
-     * val deviceIdsResult = dashboardRepo.getDashboardDeviceIds("virtual-aaos-home")
-     */
-    suspend fun getDashboardDeviceIds(dashboardId: String): HomeyResult<Set<String>> {
-        return when (val result = getDashboardContent(dashboardId)) {
-            is HomeyResult.Success -> HomeyResult.Success(result.data.deviceIds)
-            is HomeyResult.Error -> result
         }
     }
 }

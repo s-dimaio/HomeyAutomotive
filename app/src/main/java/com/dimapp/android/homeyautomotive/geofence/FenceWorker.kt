@@ -15,6 +15,17 @@ class FenceWorker(
 
     private val TAG = "FenceWorker"
 
+    /**
+     * Executes periodic geofence verification and re-registration from stored preferences.
+     *
+     * @public
+     * @return [Result.success] on completion, or [Result.retry] if an unexpected error occurs.
+     * @example
+     * ```kotlin
+     * // Scheduled periodically via WorkManager by GeofenceManager.schedulePeriodicRefresh().
+     * val result = worker.doWork()
+     * ```
+     */
     override suspend fun doWork(): Result {
         Log.d(TAG, "[FenceWorker:doWork] Periodic fence worker triggered.")
         try {

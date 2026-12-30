@@ -21,24 +21,18 @@
     <string name="settings_saved">Impostazioni salvate.</string>
 
 
-    <!-- FlowListScreen (riservato per sviluppi futuri — non ancora integrato nella MainTabScreen) -->
-    <string name="flows_header_title">Flow Homey</string>
+    <!-- Flows -->
     <string name="flows_error_title">Errore</string>
-    <string name="flows_error_unknown">Errore sconosciuto</string>
     <string name="flows_empty_message">Nessuno scenario trovato. Crea un Flow con trigger manuale su Homey.</string>
-    <string name="flows_manual_folder">Flow manuali</string>
     <string name="flows_running">In esecuzione...</string>
     <string name="flows_started_toast">Scenario \"%s\" avviato</string>
     <string name="flows_error_toast">Errore: %s</string>
 
     <!-- HomeSourceSelectionScreen -->
     <string name="source_header_title">Tab Home</string>
-    <string name="source_error_title">Errore</string>
     <string name="source_favorites_title">Dispositivi Preferiti</string>
     <string name="source_dashboard_title">Dashboard</string>
-    <string name="source_favorites_desc">Mostra i tuoi dispositivi preferiti</string>
     <string name="source_selected_label">&#10003; Selezionato</string>
-    <string name="source_dashboard_desc">Mostra i dispositivi della dashboard</string>
     <string name="source_toast_favorites">Home: Dispositivi Preferiti</string>
     <string name="source_toast_dashboard">Home: %s</string>
 
@@ -46,14 +40,9 @@
     <string name="tab_home_title">Home</string>
     <string name="tab_devices_title">Dispositivi</string>
     <string name="tab_flows_title">Scenari</string>
-    <string name="tab_locks_title">Serrature</string>
-    <string name="tab_lights_title">Luci</string>
     <string name="tab_settings_title">Impostazioni</string>
     <string name="main_error_load_devices">Impossibile caricare i dispositivi.\n\n%s</string>
-    <string name="main_retry_button">Riprova</string>
     <string name="main_no_devices">Nessun dispositivo compatibile trovato.</string>
-    <string name="main_no_locks">Nessuna serratura.</string>
-    <string name="main_no_lights">Nessuna luce.</string>
     <string name="main_error_dashboard_load">Errore caricamento Dashboard: %s</string>
     <string name="main_no_favorites">Nessun dispositivo o flow preferito.</string>
     <string name="main_no_dashboard_devices">Nessun dispositivo o flow compatibile in questa dashboard.</string>
@@ -72,7 +61,6 @@
     <string name="home_overview_lights_off">Tutte le luci spente</string>
     <string name="home_overview_lights_on_count">%d luci accese</string>
     <string name="home_overview_lights_on_single">1 luce accesa</string>
-    <string name="home_overview_avg_temp">Temperatura media: %s</string>
     <string name="home_overview_temp_indoor">Int. %s</string>
     <string name="home_overview_temp_outdoor">Est. %s</string>
     <string name="overview_presence_empty">Casa vuota</string>
@@ -85,13 +73,16 @@
     <string name="overview_val_unlocked">Sbloccata</string>
     <string name="overview_val_alarm_active">In allarme</string>
     <string name="overview_val_ok">OK</string>
-    <string name="zone_lights_on_count">%d luci accese</string>
-    <string name="zone_lights_on_single">1 luce accesa</string>
-    <string name="zone_lights_off">Tutte le luci spente</string>
-    <string name="zone_barriers_open_count">%d varchi aperti</string>
-    <string name="zone_barriers_open_single">1 varco aperto</string>
-    <string name="zone_barriers_secure">Tutti i varchi chiusi</string>
-    <string name="flows_tab_coming_soon">Gli scenari saranno disponibili qui a breve</string>
+    <string name="overview_detail_action_refresh">Aggiorna</string>
+    <string name="overview_detail_refreshed_toast">Panoramica aggiornata</string>
+    <string name="overview_detail_refresh_error_toast">Impossibile aggiornare la panoramica</string>
+    <string name="overview_detail_climate_title">Clima</string>
+    <string name="overview_detail_humidity">Umidità %s</string>
+    <string name="overview_detail_unavailable">Non disponibile</string>
+    <string name="overview_detail_locks_open_list">Aperti (%1$d): %2$s</string>
+    <string name="overview_detail_lights_on_list">Accese (%1$d): %2$s</string>
+    <string name="overview_detail_presence_title">Presenza in Casa</string>
+    <string name="overview_detail_empty">Nessun elemento attivo nella panoramica</string>
     
     <!-- HomeyRepository -->
     <string name="repo_error_not_configured">Homey non configurato. Verifica le impostazioni.</string>
@@ -104,9 +95,7 @@
     <string name="repo_error_network">Errore di rete: %s</string>
     <string name="repo_success_flow">Flow avviato con successo</string>
     <string name="repo_error_flow_trigger_http">Errore HTTP %d: impossibile avviare il Flow</string>
-    <string name="repo_error_flow_homeyscript_missing">L\'app HomeyScript non è installata su Homey Pro. Installala dall\'Homey App Store per avviare i Flow.</string>
     <string name="repo_error_sync_failed">Sincronizzazione fallita: %s</string>
-    <string name="repo_error_auth_failed">Autenticazione fallita: HTTP %d. Verifica PAT e Homey ID.</string>
     <string name="repo_error_dashboard_not_found">Dashboard \'%s\' non trovata.</string>
     <string name="repo_error_dashboards_http">Errore HTTP %d: impossibile recuperare le dashboard.</string>
     <string name="repo_zone_unknown">Sconosciuta</string>
@@ -136,7 +125,6 @@
     <string name="oauth_sign_in_title">Connetti a Homey</string>
     <string name="oauth_sign_in_error_title">Errore di connessione</string>
     <string name="oauth_sign_in_instructions">Scansiona il codice QR per accedere</string>
-    <string name="oauth_sign_in_exchanging">Autorizzazione in corso — attendere…</string>
     <string name="oauth_sign_in_additional">Scadenza tra: %2$s | ID Homey: %1$s</string>
     <string name="oauth_sign_in_loading">Generazione del codice QR in corso…</string>
     <string name="oauth_sign_in_error">Connessione fallita. Cause possibili:\n• Veicolo offline (senza internet)\n• Homey ID inserito errato\n• %s non installata sul tuo Homey\n• Homey offline o non raggiungibile</string>
@@ -154,13 +142,19 @@
     <string name="homey_id_setup_confirm">Conferma</string>
     <string name="homey_id_setup_clear">Cancella</string>
     <string name="homey_id_setup_error_empty">L\'ID Homey non può essere vuoto</string>
+    <string name="homey_id_setup_scan">Cerca su Wi-Fi</string>
+    <string name="homey_id_setup_scan_cancel">Annulla</string>
+    <string name="homey_id_setup_scanning">Ricerca Homey sulla rete Wi-Fi locale…</string>
+    <string name="homey_id_setup_scan_wifi_required">Connetti l\'auto alla stessa rete Wi-Fi di Homey per usare la scansione.</string>
+    <string name="homey_id_setup_scan_found_single">Homey trovato: %s</string>
+    <string name="homey_id_setup_scan_found_multi_toast">Trovati %1$d Homey. Selezionato: %2$s</string>
+    <string name="homey_id_setup_scan_found_multi_instructions">Trovati %1$d Homey: %2$s (%3$d/%1$d)</string>
+    <string name="homey_id_setup_scan_next_hub">Successivo (%1$d/%2$d)</string>
+    <string name="homey_id_setup_scan_not_found">Nessun Homey trovato sulla rete Wi-Fi locale.</string>
 
     <!-- Demo Mode -->
     <string name="demo_hub_name">Homey Demo</string>
-    <string name="demo_mode_active_badge">Modalità Demo</string>
     <string name="settings_status_demo">Connesso a %s (Modalità Demo)</string>
-    <string name="settings_exit_demo">Esci dalla Modalità Demo</string>
-    <string name="settings_exit_demo_desc">Torna alla schermata di login Homey ID</string>
     <string name="demo_device_living_light">Living Room Light</string>
     <string name="demo_device_kitchen_light">Kitchen Spotlight</string>
     <string name="demo_device_garden_light">Garden Light</string>
@@ -176,7 +170,7 @@
     <string name="demo_folder_automations">Automations</string>
     <string name="demo_folder_security">Security</string>
     <string name="demo_notif_triggered_toast">Notifica di arrivo inviata</string>
-    <string name="flows_general_folder">No Folder</string>
+    <string name="flows_general_folder">Senza cartella</string>
 
     <!-- HomeySelectionScreen -->
     <string name="homey_selection_title">Account Homey</string>
@@ -201,23 +195,17 @@
     <string name="geofence_channel_name">Avvisi Prossimità Casa</string>
     <string name="geofence_channel_desc">Notifiche all\'avvicinamento o all\'allontanamento da casa</string>
     <string name="geofence_notif_departure_title">Sei uscito di casa</string>
-    <string name="geofence_notif_departure_title_hub">Partenza da %s</string>
     <string name="geofence_notif_departure_single">%s è ancora aperto</string>
     <string name="geofence_notif_departure_multi">%d varchi sono ancora aperti</string>
     <string name="geofence_notif_arrival_title">Sei vicino a casa</string>
-    <string name="geofence_notif_arrival_title_hub">In arrivo a %s</string>
     <string name="geofence_notif_arrival_single">%s è chiuso</string>
     <string name="geofence_notif_arrival_multi">%d varchi sono chiusi</string>
     <string name="geofence_action_close">Chiudi %s</string>
     <string name="geofence_action_lock">Blocca %s</string>
     <string name="geofence_action_open">Apri %s</string>
     <string name="geofence_action_unlock">Sblocca %s</string>
-    <string name="geofence_action_close_all">Chiudi tutti</string>
-    <string name="geofence_action_open_all">Apri tutti</string>
-    <string name="geofence_notif_auto_closed">Chiuso automaticamente: %s &#10003;</string>
     <string name="geofence_action_done">%s &#10003;</string>
     <string name="geofence_action_failed">%s non riuscito</string>
-    <string name="geofence_action_already_done">%s già eseguito</string>
 
     <!-- PermissionScreen (Google Play Compliant Prominent Disclosure) -->
     <string name="permission_screen_title">Posizione e Avvisi Intelligenti</string>
@@ -231,7 +219,6 @@
     <string name="permission_btn_not_now">Non accetto</string>
 
     <!-- Settings Geofence Section -->
-    <string name="settings_geofence_section">Posizione Casa e Avvisi</string>
     <string name="settings_geofence_status_title">Avvisi di Prossimità</string>
     <string name="settings_geofence_status_active">Attivo (raggio %1$.0fm)</string>
     <string name="settings_geofence_status_foreground_only">Attivo (raggio %1$.0fm - Solo con app aperta)</string>
@@ -240,8 +227,6 @@
     <string name="settings_geofence_status_no_perm">Permessi necessari</string>
     <string name="settings_geofence_upgrade_bg_title">Abilita Avvisi in Background</string>
     <string name="settings_geofence_upgrade_bg_desc">Consenti la posizione sempre attiva per ricevere avvisi anche ad app chiusa</string>
-    <string name="settings_geofence_auto_close_title">Chiusura Automatica in Partenza</string>
-    <string name="settings_geofence_auto_close_desc">Chiude automaticamente i varchi aperti quando ti allontani da casa</string>
     <string name="settings_home_location_title">Posizione Casa</string>
     <string name="settings_home_location_active">Attiva (Lat: %1$.5f, Lng: %2$.5f)</string>
     <string name="settings_home_location_disabled">Disattivata (Tocca per attivare)</string>
@@ -250,7 +235,6 @@
     <string name="settings_home_location_error_toast">Impossibile recuperare la Posizione Casa da Homey</string>
     <string name="settings_home_location_configure_first_toast">Attiva prima la Posizione Casa</string>
     <string name="settings_demo_coords_unsupported">La configurazione della Posizione Casa richiede un Homey fisico.</string>
-    <string name="settings_geofence_permissions_btn">Concedi Permessi</string>
 
     <!-- AAOS UX & Anti-Lockout (Phase 5) -->
     <string name="startup_connected_toast">Connesso a: %s</string>

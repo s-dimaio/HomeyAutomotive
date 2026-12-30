@@ -5,6 +5,7 @@ import com.dimapp.android.homeyautomotive.BuildConfig
 import com.dimapp.android.homeyautomotive.R
 import com.dimapp.android.homeyautomotive.api.HomeOverviewConfigDto
 import com.dimapp.android.homeyautomotive.api.HomeyCompanionApiClient
+import com.dimapp.android.homeyautomotive.api.SanitizedHttpLogger
 import com.dimapp.android.homeyautomotive.api.models.DeviceDto
 import com.dimapp.android.homeyautomotive.api.models.SetCapabilityBody
 import com.dimapp.android.homeyautomotive.api.models.ZoneDto
@@ -21,6 +22,8 @@ import com.dimapp.android.homeyautomotive.repository.models.HomeyResult
 import com.dimapp.android.homeyautomotive.auth.HomeyAuthRepository
 import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.util.Log
@@ -42,6 +45,8 @@ class DeviceRepository(
     private var cachedZoneTemperatures: Map<String, Double> = emptyMap()
     private var cachedIndoorTemperature: Double? = null
     private var cachedOutdoorTemperature: Double? = null
+    private var cachedIndoorHumidity: Double? = null
+    private var cachedOutdoorHumidity: Double? = null
     private var cachedThermometersConfig: Map<String, String>? = null
     private var cachedAllowedClimateClasses: Set<String>? = null
     private var cachedFavoriteFlowIds: Set<String> = emptySet()
@@ -49,11 +54,12 @@ class DeviceRepository(
     private var hasLoadedOverviewConfig: Boolean = false
     private var cachedOverviewCustomReadings: List<HomeOverviewCustomReading> = emptyList()
     private var cachedPresentUsersCount: Int? = null
+    private var cachedPresentUsersNames: List<String>? = null
     private var demoDevices: MutableList<HomeyDevice>? = null
 
     /**
      * Returns the latest aggregated [HomeOverviewSnapshot] containing effective configuration,
-     * temperatures, presence count, and formatted readings for custom overview devices.
+     * temperatures, average humidity, presence data, and formatted readings for custom overview devices.
      *
      * Public method.
      *
@@ -66,9 +72,25 @@ class DeviceRepository(
             config = cachedOverviewConfig,
             avgIndoorTemperature = cachedIndoorTemperature,
             avgOutdoorTemperature = cachedOutdoorTemperature,
+            avgIndoorHumidity = cachedIndoorHumidity,
+            avgOutdoorHumidity = cachedOutdoorHumidity,
             presentUsersCount = cachedPresentUsersCount,
+            presentUsersNames = cachedPresentUsersNames,
             customReadings = cachedOverviewCustomReadings
         )
+    }
+
+    /**
+     * Returns a snapshot of the currently cached device list without performing network I/O.
+     *
+     * Public method.
+     *
+     * @return List of cached [HomeyDevice] objects, or empty list if cache is uninitialized.
+     * @example
+     * val snapshot = repo.getCachedDevicesSnapshot()
+     */
+    fun getCachedDevicesSnapshot(): List<HomeyDevice> {
+        return cachedDevices ?: demoDevices?.toList() ?: emptyList()
     }
 
     /**
@@ -117,28 +139,15 @@ class DeviceRepository(
     /**
      * Returns the latest computed average outdoor temperature across outdoor-configured thermometers.
      *
-     * Public method.
-     *
+     * @public
      * @return Average outdoor temperature in degrees Celsius, or `null` if none available.
      * @example
+     * ```kotlin
      * val avgOutdoor = repo.getAverageOutdoorTemperature()
+     * ```
      */
     fun getAverageOutdoorTemperature(): Double? {
         return cachedOutdoorTemperature
-    }
-
-    /**
-     * Returns the computed average home temperature.
-     *
-     * Public method.
-     * Prioritizes indoor temperature, falling back to outdoor temperature if indoor is unavailable.
-     *
-     * @return Average temperature in degrees Celsius, or `null` if no temperature readings are available.
-     * @example
-     * val avgTemp = repo.getAverageHomeTemperature()
-     */
-    fun getAverageHomeTemperature(): Double? {
-        return cachedIndoorTemperature ?: cachedOutdoorTemperature
     }
 
     /**
@@ -184,6 +193,11 @@ class DeviceRepository(
             } else {
                 null
             }
+            cachedPresentUsersNames = if (cachedOverviewConfig.showPresence) {
+                cachedOverviewConfig.presentUsersNames
+            } else {
+                null
+            }
             hasLoadedOverviewConfig = true
             Log.d(
                 TAG,
@@ -219,7 +233,14 @@ class DeviceRepository(
             val cap = device.capabilitiesObj?.get(slot.capabilityId) ?: continue
             val formattedValue = HomeOverviewFormatter.formatCapabilityValue(context, slot.capabilityId, cap) ?: continue
             val label = slot.label.trim().ifEmpty { device.name }
-            readings.add(HomeOverviewCustomReading(label = label, formattedValue = formattedValue))
+            readings.add(
+                HomeOverviewCustomReading(
+                    label = label,
+                    formattedValue = formattedValue,
+                    deviceId = slot.deviceId,
+                    capabilityId = slot.capabilityId
+                )
+            )
         }
         cachedOverviewCustomReadings = readings
     }
@@ -235,6 +256,7 @@ class DeviceRepository(
     private suspend fun _refreshPresenceCountIfEnabled(hubId: String) {
         if (!cachedOverviewConfig.showPresence) {
             cachedPresentUsersCount = null
+            cachedPresentUsersNames = null
             return
         }
         try {
@@ -242,6 +264,7 @@ class DeviceRepository(
             val fresh = companionService.getOverviewConfig()
             cachedOverviewConfig = fresh
             cachedPresentUsersCount = if (fresh.showPresence) fresh.presentUsersCount else null
+            cachedPresentUsersNames = if (fresh.showPresence) fresh.presentUsersNames else null
             Log.d(TAG, "[DeviceRepository:_refreshPresenceCountIfEnabled] Present users count: $cachedPresentUsersCount")
         } catch (e: Exception) {
             Log.w(TAG, "[DeviceRepository:_refreshPresenceCountIfEnabled] Failed to refresh overview presence: ${e.message}")
@@ -266,6 +289,8 @@ class DeviceRepository(
         val zoneTempReadings = mutableMapOf<String, MutableList<Double>>()
         val indoorReadings = mutableListOf<Double>()
         val outdoorReadings = mutableListOf<Double>()
+        val indoorHumidityReadings = mutableListOf<Double>()
+        val outdoorHumidityReadings = mutableListOf<Double>()
 
         val allowedClasses = cachedAllowedClimateClasses ?: CLIMATE_CLASSES
 
@@ -282,28 +307,31 @@ class DeviceRepository(
             }
 
             val caps = dto.capabilitiesObj ?: continue
-            val tempCap = caps["measure_temperature"]
-            val tempVal = (tempCap?.value as? Number)?.toDouble() ?: continue
-            if (tempVal.isNaN()) continue
-
             val mode = cachedThermometersConfig?.get(dto.id) ?: "indoor"
-            when (mode) {
-                "ignored" -> {
-                    // Legacy setting: excluded from room average and from home indoor/outdoor
-                }
-                "outdoor" -> {
+            if (mode == "ignored") {
+                // Legacy setting: excluded from room average and from home indoor/outdoor
+                continue
+            }
+
+            val tempVal = (caps["measure_temperature"]?.value as? Number)?.toDouble()
+            if (tempVal != null && !tempVal.isNaN()) {
+                if (mode == "outdoor") {
                     outdoorReadings.add(tempVal)
-                    val zoneId = dto.zone
-                    if (zoneId != null) {
-                        zoneTempReadings.getOrPut(zoneId) { mutableListOf() }.add(tempVal)
-                    }
-                }
-                else -> { // "indoor" or unconfigured default
+                } else {
                     indoorReadings.add(tempVal)
-                    val zoneId = dto.zone
-                    if (zoneId != null) {
-                        zoneTempReadings.getOrPut(zoneId) { mutableListOf() }.add(tempVal)
-                    }
+                }
+                val zoneId = dto.zone
+                if (zoneId != null) {
+                    zoneTempReadings.getOrPut(zoneId) { mutableListOf() }.add(tempVal)
+                }
+            }
+
+            val humVal = (caps["measure_humidity"]?.value as? Number)?.toDouble()
+            if (humVal != null && !humVal.isNaN()) {
+                if (mode == "outdoor") {
+                    outdoorHumidityReadings.add(humVal)
+                } else {
+                    indoorHumidityReadings.add(humVal)
                 }
             }
         }
@@ -318,7 +346,12 @@ class DeviceRepository(
         cachedZoneTemperatures = computedTemps
         cachedIndoorTemperature = if (indoorReadings.isNotEmpty()) indoorReadings.average() else null
         cachedOutdoorTemperature = if (outdoorReadings.isNotEmpty()) outdoorReadings.average() else null
-        Log.d(TAG, "[DeviceRepository:_computeTemperatures] Indoor: $cachedIndoorTemperature, Outdoor: $cachedOutdoorTemperature, Zones: ${computedTemps.size}")
+        cachedIndoorHumidity = if (indoorHumidityReadings.isNotEmpty()) indoorHumidityReadings.average() else null
+        cachedOutdoorHumidity = if (outdoorHumidityReadings.isNotEmpty()) outdoorHumidityReadings.average() else null
+        Log.d(
+            TAG,
+            "[DeviceRepository:_computeTemperatures] Indoor: $cachedIndoorTemperature ($cachedIndoorHumidity%), Outdoor: $cachedOutdoorTemperature ($cachedOutdoorHumidity%), Zones: ${computedTemps.size}"
+        )
     }
 
 
@@ -337,6 +370,11 @@ class DeviceRepository(
             )
             cachedIndoorTemperature = 21.5
             cachedOutdoorTemperature = 18.0
+            cachedIndoorHumidity = 52.0
+            cachedOutdoorHumidity = 68.0
+            cachedOverviewConfig = HomeOverviewConfigDto(showPresence = true)
+            cachedPresentUsersCount = 2
+            cachedPresentUsersNames = listOf("Alex", "Sam")
             if (demoDevices == null || forceRefresh) {
                 demoDevices = _createDemoDevices().toMutableList()
                 Log.d(TAG, "Initialized demo devices list with ${demoDevices?.size} mock devices.")
@@ -356,86 +394,105 @@ class DeviceRepository(
         // 2. Fetch from network if cache is missing, stale, or forced
         val reason = when {
             forceRefresh -> "Forced refresh"
-            cachedHubId != currentHubId -> "Hub changed ($cachedHubId -> $currentHubId)"
+            cachedHubId != currentHubId -> "Hub changed (${SanitizedHttpLogger.maskId(cachedHubId)} -> ${SanitizedHttpLogger.maskId(currentHubId)})"
             else -> "Cache empty"
         }
-        Log.d(TAG, "$reason. Fetching from network...")
+        Log.d(TAG, "[DeviceRepository:getDevices] $reason. Fetching from network...")
 
         val service = _buildService()
         if (service == null) {
-            Log.e(TAG, "Cannot fetch devices: HomeyApiService is null (check if Hub is configured).")
+            Log.e(TAG, "[DeviceRepository:getDevices] Cannot fetch devices: HomeyApiService is null.")
             return HomeyResult.Error(context.getString(R.string.repo_error_not_configured))
         }
 
         return try {
-            val devicesResponse = service.getDevices()
-            val zonesResponse = service.getZones()
-            val userResponse = service.getUserMe()
-
-            if (!devicesResponse.isSuccessful) {
-                val errorBody = devicesResponse.errorBody()?.string()
-                Log.e(TAG, "Devices fetch failed: HTTP ${devicesResponse.code()} - $errorBody")
-                DiagnosticLogManager.record("Devices", "FAILED: HTTP ${devicesResponse.code()}")
-                if (devicesResponse.code() == 401 && !currentHubId.isNullOrBlank()) {
-                    storage.setReauthRequired(currentHubId, true, "EXPIRED")
+            coroutineScope {
+                val devicesDeferred = async { service.getDevices() }
+                val zonesDeferred = async { service.getZones() }
+                val userDeferred = async { service.getUserMe() }
+                val thermometersDeferred = if (forceRefresh || cachedThermometersConfig == null) {
+                    async { _syncThermometersConfig(currentHubId) }
+                } else {
+                    null
                 }
-                return HomeyResult.Error(context.getString(R.string.repo_error_devices_http, devicesResponse.code()))
-            }
-            if (!zonesResponse.isSuccessful) {
-                val errorBody = zonesResponse.errorBody()?.string()
-                Log.e(TAG, "Zones fetch failed: HTTP ${zonesResponse.code()} - $errorBody")
-                DiagnosticLogManager.record("Zones", "FAILED: HTTP ${zonesResponse.code()}")
-                if (zonesResponse.code() == 401 && !currentHubId.isNullOrBlank()) {
-                    storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                val overviewDeferred = if (forceRefresh || !hasLoadedOverviewConfig) {
+                    async { _syncOverviewConfig(currentHubId) }
+                } else {
+                    null
                 }
-                return HomeyResult.Error(context.getString(R.string.repo_error_zones_http, zonesResponse.code()))
+
+                val devicesResponse = devicesDeferred.await()
+                if (!devicesResponse.isSuccessful) {
+                    val errorBody = devicesResponse.errorBody()?.string()
+                    Log.e(TAG, "[DeviceRepository:getDevices] Devices fetch failed: HTTP ${devicesResponse.code()} - $errorBody")
+                    DiagnosticLogManager.record("Devices", "FAILED: HTTP ${devicesResponse.code()}")
+                    if (devicesResponse.code() == 401 && currentHubId.isNotBlank()) {
+                        storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                    }
+                    zonesDeferred.cancel()
+                    userDeferred.cancel()
+                    thermometersDeferred?.cancel()
+                    overviewDeferred?.cancel()
+                    return@coroutineScope HomeyResult.Error(context.getString(R.string.repo_error_devices_http, devicesResponse.code()))
+                }
+
+                val zonesResponse = zonesDeferred.await()
+                if (!zonesResponse.isSuccessful) {
+                    val errorBody = zonesResponse.errorBody()?.string()
+                    Log.e(TAG, "[DeviceRepository:getDevices] Zones fetch failed: HTTP ${zonesResponse.code()} - $errorBody")
+                    DiagnosticLogManager.record("Zones", "FAILED: HTTP ${zonesResponse.code()}")
+                    if (zonesResponse.code() == 401 && currentHubId.isNotBlank()) {
+                        storage.setReauthRequired(currentHubId, true, "EXPIRED")
+                    }
+                    userDeferred.cancel()
+                    thermometersDeferred?.cancel()
+                    overviewDeferred?.cancel()
+                    return@coroutineScope HomeyResult.Error(context.getString(R.string.repo_error_zones_http, zonesResponse.code()))
+                }
+
+                val userResponse = userDeferred.await()
+                if (!userResponse.isSuccessful) {
+                    DiagnosticLogManager.record("UserMe", "FAILED: HTTP ${userResponse.code()}")
+                }
+
+                thermometersDeferred?.await()
+                overviewDeferred?.await()
+
+                val devices = devicesResponse.body() ?: emptyMap()
+                val zones = zonesResponse.body() ?: emptyMap()
+                val userProps = userResponse.body()?.properties
+                val favoritesList = userProps?.favoriteDevices ?: emptyList()
+                val favoriteFlowsSet = userProps?.favoriteFlows?.toSet() ?: emptySet()
+
+                _computeTemperatures(devices, zones)
+                _computeOverviewCustomReadings(devices)
+
+                val excludedIds = devices.values
+                    .flatMap { it.settings?.deviceIds ?: emptyList() }
+                    .toSet()
+
+                val globalZoneOrder = _computeGlobalZoneOrder(zones)
+
+                val mappedDevices = devices.values
+                    .filter { device -> _isSupportedDevice(device) }
+                    .map { device -> _toHomeyDevice(device, zones, favoritesList, excludedIds, globalZoneOrder) }
+                    .sortedBy { it.name }
+
+                val matchedFavs = mappedDevices.count { it.isFavorite }
+                DiagnosticLogManager.record(
+                    "Devices",
+                    "OK: raw=${devices.size}, supported=${mappedDevices.size}, rawFavs=${favoritesList.size}, matchedFavs=$matchedFavs, rawFavFlows=${favoriteFlowsSet.size}, zones=${zones.size}"
+                )
+
+                // 3. Update cache
+                cachedDevices = mappedDevices
+                cachedZones = zones
+                cachedHubId = currentHubId
+                cachedFavoriteFlowIds = favoriteFlowsSet
+
+                Log.d(TAG, "[DeviceRepository:getDevices] Fetched ${mappedDevices.size} devices from network and saved to cache.")
+                HomeyResult.Success(mappedDevices)
             }
-
-            if (!userResponse.isSuccessful) {
-                DiagnosticLogManager.record("UserMe", "FAILED: HTTP ${userResponse.code()}")
-            }
-
-            val devices = devicesResponse.body() ?: emptyMap()
-            val zones = zonesResponse.body() ?: emptyMap()
-            val userProps = userResponse.body()?.properties
-            val favoritesList = userProps?.favoriteDevices ?: emptyList()
-            val favoriteFlowsSet = userProps?.favoriteFlows?.toSet() ?: emptySet()
-
-            // Fetch thermometer & overview configurations from companion app and compute metrics
-            if (forceRefresh || cachedThermometersConfig == null) {
-                _syncThermometersConfig(currentHubId)
-            }
-            if (forceRefresh || !hasLoadedOverviewConfig) {
-                _syncOverviewConfig(currentHubId)
-            }
-            _computeTemperatures(devices, zones)
-            _computeOverviewCustomReadings(devices)
-
-            val excludedIds = devices.values
-                .flatMap { it.settings?.deviceIds ?: emptyList() }
-                .toSet()
-
-            val globalZoneOrder = _computeGlobalZoneOrder(zones)
-
-            val mappedDevices = devices.values
-                .filter { device -> _isSupportedDevice(device) }
-                .map { device -> _toHomeyDevice(device, zones, favoritesList, excludedIds, globalZoneOrder) }
-                .sortedBy { it.name }
-
-            val matchedFavs = mappedDevices.count { it.isFavorite }
-            DiagnosticLogManager.record(
-                "Devices",
-                "OK: raw=${devices.size}, supported=${mappedDevices.size}, rawFavs=${favoritesList.size}, matchedFavs=$matchedFavs, rawFavFlows=${favoriteFlowsSet.size}, zones=${zones.size}"
-            )
-
-            // 3. Update cache
-            cachedDevices = mappedDevices
-            cachedZones = zones
-            cachedHubId = currentHubId
-            cachedFavoriteFlowIds = favoriteFlowsSet
-            
-            Log.d(TAG, "[DeviceRepository:getDevices] Fetched ${mappedDevices.size} devices from network and saved to cache.")
-            HomeyResult.Success(mappedDevices)
         } catch (e: Exception) {
             Log.e(TAG, "[DeviceRepository:getDevices] Exception during getDevices: ${e.message}", e)
             DiagnosticLogManager.record("Devices", "EXCEPTION: ${DiagnosticLogManager.classifyException(e)}")
@@ -455,12 +512,15 @@ class DeviceRepository(
         cachedZoneTemperatures = emptyMap()
         cachedIndoorTemperature = null
         cachedOutdoorTemperature = null
+        cachedIndoorHumidity = null
+        cachedOutdoorHumidity = null
         cachedThermometersConfig = null
         cachedFavoriteFlowIds = emptySet()
         cachedOverviewConfig = HomeOverviewConfigDto()
         hasLoadedOverviewConfig = false
         cachedOverviewCustomReadings = emptyList()
         cachedPresentUsersCount = null
+        cachedPresentUsersNames = null
         demoDevices = null
     }
 
@@ -520,20 +580,23 @@ class DeviceRepository(
 
     /**
      * Synchronizes device states using a single bulk request to Homey API (`GET /manager/devices/device`).
+     * Optionally forces a refresh of the Companion App overview configuration as well (used by the
+     * manual refresh button on the Home Overview Detail screen).
      *
      * Public method.
-     * Efficiently fetches all device objects and capability values in a single HTTP call,
-     * updates the in-memory cache, recalculates zone temperatures if zones are cached,
-     * and returns the updated subset of [currentDevices].
      *
      * @public
      * @param currentDevices The list of [HomeyDevice] objects to update with fresh states.
+     * @param forceOverviewConfig When `true`, reloads `GET /overview` even if `showPresence` is disabled.
      * @return [HomeyResult.Success] containing updated devices, or [HomeyResult.Error] on failure.
      * @example
-     * val result = deviceRepository.syncDeviceStates(devices)
+     * val result = deviceRepository.syncDeviceStates(devices, forceOverviewConfig = true)
      */
-    suspend fun syncDeviceStates(currentDevices: List<HomeyDevice>): HomeyResult<List<HomeyDevice>> {
-        if (currentDevices.isEmpty()) return HomeyResult.Success(emptyList())
+    suspend fun syncDeviceStates(
+        currentDevices: List<HomeyDevice>,
+        forceOverviewConfig: Boolean = false
+    ): HomeyResult<List<HomeyDevice>> {
+        if (currentDevices.isEmpty() && !forceOverviewConfig) return HomeyResult.Success(emptyList())
 
         // Handle Demo Mode
         if (storage.isDemoMode()) {
@@ -555,16 +618,19 @@ class DeviceRepository(
 
             val networkDevices = response.body() ?: emptyMap()
 
-            // Update average room temperatures, custom overview readings, and presence if enabled
+            // Update overview config first when explicitly forced so custom readings use the fresh slots immediately
             val currentHubId = storage.getSelectedHomeyId()
+            if (forceOverviewConfig && currentHubId != null) {
+                _syncOverviewConfig(currentHubId)
+            }
             cachedZones?.let { zones ->
-                if (cachedThermometersConfig == null && currentHubId != null) {
+                if ((forceOverviewConfig || cachedThermometersConfig == null) && currentHubId != null) {
                     _syncThermometersConfig(currentHubId)
                 }
                 _computeTemperatures(networkDevices, zones)
             }
             _computeOverviewCustomReadings(networkDevices)
-            if (currentHubId != null) {
+            if (!forceOverviewConfig && currentHubId != null) {
                 _refreshPresenceCountIfEnabled(currentHubId)
             }
 
@@ -614,11 +680,37 @@ class DeviceRepository(
 
     // ── Private Methods ───────────────────────────────────────────────────────
 
+    /**
+     * Checks whether the given raw Homey device belongs to a supported door or light class.
+     *
+     * @private
+     * @param device Raw [DeviceDto] from Homey REST API.
+     * @return `true` if supported by the app UI, `false` otherwise.
+     * @example
+     * ```kotlin
+     * val supported = _isSupportedDevice(dto)
+     * ```
+     */
     private fun _isSupportedDevice(device: DeviceDto): Boolean {
         val clazz = device.effectiveClass?.lowercase()
         return clazz in DOOR_CLASSES || clazz in LIGHT_CLASSES
     }
 
+    /**
+     * Maps a raw [DeviceDto] to the UI-ready domain model [HomeyDevice].
+     *
+     * @private
+     * @param device Raw [DeviceDto] from Homey REST API.
+     * @param zones Full map of zone UUID to [ZoneDto].
+     * @param favoritesList Favorite device UUIDs from `user/me`.
+     * @param excludedIds Set of device UUIDs belonging to a device group.
+     * @param globalZoneOrder Precomputed DFS display order index per zone UUID.
+     * @return Mapped [HomeyDevice] instance.
+     * @example
+     * ```kotlin
+     * val model = _toHomeyDevice(dto, zones, favs, groupedIds, zoneOrder)
+     * ```
+     */
     private fun _toHomeyDevice(
         device: DeviceDto,
         zones: Map<String, ZoneDto>,
@@ -636,16 +728,15 @@ class DeviceRepository(
 
         val rawValue = caps[primaryCap]?.value as? Boolean
         val isActive = when (primaryCap) {
-            CAP_GARAGEDOOR -> rawValue == false  
-            "locked"       -> rawValue == false  
-            else           -> rawValue == true   
+            CAP_GARAGEDOOR -> rawValue == false
+            "locked"       -> rawValue == false
+            else           -> rawValue == true
         }
 
         val zoneName = _buildZonePathName(device.zone, zones)
         val zoneOrder = device.zone?.let { globalZoneOrder[it] } ?: Int.MAX_VALUE
 
         val isZoneActive = device.zone?.let { zones[it]?.active } == true
-        val devTemp = (caps["measure_temperature"]?.value as? Number)?.toDouble()
 
         return HomeyDevice(
             id = device.id,
@@ -666,11 +757,22 @@ class DeviceRepository(
             isGroupMember = excludedIds.contains(device.id),
             zoneOrder = zoneOrder,
             zoneId = device.zone,
-            isZoneActive = isZoneActive,
-            temperature = devTemp
+            isZoneActive = isZoneActive
         )
     }
 
+    /**
+     * Computes a flattened depth-first ordering index for all zones based on parent hierarchy
+     * and Homey `sortIndex` (with alphabetical fallback).
+     *
+     * @private
+     * @param zones Map of zone UUID to [ZoneDto].
+     * @return Map of zone UUID to sequential integer order index.
+     * @example
+     * ```kotlin
+     * val order = _computeGlobalZoneOrder(zones)
+     * ```
+     */
     private fun _computeGlobalZoneOrder(zones: Map<String, ZoneDto>): Map<String, Int> {
         val childrenMap = mutableMapOf<String?, MutableList<ZoneDto>>()
         zones.values.forEach { zone ->
@@ -688,35 +790,47 @@ class DeviceRepository(
         val flattenedOrder = mutableMapOf<String, Int>()
         var currentIndex = 0
 
-        fun dfs(parentId: String?) {
+        fun _dfs(parentId: String?) {
             val children = childrenMap[parentId] ?: return
             for (child in children) {
                 flattenedOrder[child.id] = currentIndex++
-                dfs(child.id)
+                _dfs(child.id)
             }
         }
 
-        dfs(null)
+        _dfs(null)
         return flattenedOrder
     }
 
+    /**
+     * Builds the display label for a zone including ancestor non-root zones joined by `" - "`.
+     *
+     * @private
+     * @param zoneId Target zone UUID, or `null`.
+     * @param zones Full map of zone UUID to [ZoneDto].
+     * @return Human-readable zone path label.
+     * @example
+     * ```kotlin
+     * val label = _buildZonePathName(device.zone, zones)
+     * ```
+     */
     private fun _buildZonePathName(zoneId: String?, zones: Map<String, ZoneDto>): String {
         if (zoneId == null) return context.getString(R.string.repo_zone_unknown)
-        
+
         val path = mutableListOf<String>()
         var current: ZoneDto? = zones[zoneId]
-        
+
         while (current != null) {
             if (current.parent != null) {
                 path.add(current.name)
             }
             current = current.parent?.let { zones[it] }
         }
-        
+
         if (path.isEmpty()) {
-             return zones[zoneId]?.name ?: context.getString(R.string.repo_zone_unknown)
+            return zones[zoneId]?.name ?: context.getString(R.string.repo_zone_unknown)
         }
-        
+
         return path.reversed().joinToString(" - ")
     }
 
@@ -725,6 +839,10 @@ class DeviceRepository(
      *
      * @private
      * @return List of mock [HomeyDevice] instances.
+     * @example
+     * ```kotlin
+     * val mocks = _createDemoDevices()
+     * ```
      */
     private fun _createDemoDevices(): List<HomeyDevice> {
         return listOf(

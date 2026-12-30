@@ -36,16 +36,27 @@ object DependencyManager {
     private var _lastBaseUrl: String? = null
 
     /**
-     * Gets or creates the shared [TokenStorage].
-     * 
+     * Gets or creates the shared [TokenStorage] and wires [HomeyCompanionApiClient.tokenProvider]
+     * and [HomeyCompanionApiClient.tokenRefresher].
+     *
+     * @public
      * @param context Application context.
      * @return The singleton [TokenStorage] instance.
+     * @example
+     * ```kotlin
+     * val storage = DependencyManager.getTokenStorage(carContext)
+     * ```
      */
+    @Synchronized
     fun getTokenStorage(context: Context): TokenStorage {
         if (_storage == null) {
-            _storage = TokenStorage(context.applicationContext)
+            val appContext = context.applicationContext
+            _storage = TokenStorage(appContext)
             HomeyCompanionApiClient.tokenProvider = { hubId ->
                 _storage?.getHubSessionToken(hubId)
+            }
+            HomeyCompanionApiClient.tokenRefresher = { failedBearer, hubId ->
+                getAuthRepository(appContext).refreshHubSessionToken(failedBearer, hubId)
             }
         }
         return _storage!!
@@ -53,10 +64,16 @@ object DependencyManager {
 
     /**
      * Gets or creates the shared [HomeyAuthRepository].
-     * 
+     *
+     * @public
      * @param context Application context.
      * @return The singleton [HomeyAuthRepository] instance.
+     * @example
+     * ```kotlin
+     * val authRepo = DependencyManager.getAuthRepository(carContext)
+     * ```
      */
+    @Synchronized
     fun getAuthRepository(context: Context): HomeyAuthRepository {
         if (_authRepository == null) {
             _authRepository = HomeyAuthRepository(
@@ -69,34 +86,46 @@ object DependencyManager {
 
     /**
      * Gets or creates a shared [OkHttpClient] used for all Homey API calls.
-     * 
+     *
+     * @public
      * @param context Application context.
      * @return The singleton [OkHttpClient] equipped with token injection.
+     * @example
+     * ```kotlin
+     * val client = DependencyManager.getOkHttpClient(carContext)
+     * ```
      */
+    @Synchronized
     fun getOkHttpClient(context: Context): OkHttpClient {
         if (_okHttpClient == null) {
             val authRepo = getAuthRepository(context)
             _okHttpClient = HomeyApiClient.buildSharedOkHttpClient(authRepo, BuildConfig.DEBUG)
-            Log.d(TAG, "Shared OkHttpClient initialized.")
+            Log.d(TAG, "[DependencyManager:getOkHttpClient] Shared OkHttpClient initialized.")
         }
         return _okHttpClient!!
     }
 
     /**
      * Returns a [HomeyApiService] instance pointed at the currently selected Homey Hub.
-     * 
-     * Rebuilds the Retrofit service automatically if the Base URL has changed 
+     *
+     * Rebuilds the Retrofit service automatically if the Base URL has changed
      * (e.g. after switching hubs in settings).
-     * 
+     *
+     * @public
      * @param context Application context.
-     * @return The [HomeyApiService] instance, or null if no hub is selected.
+     * @return The [HomeyApiService] instance, or `null` if no hub is selected.
+     * @example
+     * ```kotlin
+     * val api = DependencyManager.getApiService(carContext)
+     * ```
      */
+    @Synchronized
     fun getApiService(context: Context): HomeyApiService? {
         val storage = getTokenStorage(context)
         val baseUrl = storage.getBaseUrl() ?: return null
 
         if (_apiService == null || baseUrl != _lastBaseUrl) {
-            Log.d(TAG, "Building HomeyApiService for URL: ${SanitizedHttpLogger.sanitize(baseUrl)}")
+            Log.d(TAG, "[DependencyManager:getApiService] Building HomeyApiService for URL: ${SanitizedHttpLogger.sanitize(baseUrl)}")
             val client = getOkHttpClient(context)
             _apiService = HomeyApiClient.createWithClient(baseUrl, client)
             _lastBaseUrl = baseUrl
@@ -106,7 +135,16 @@ object DependencyManager {
 
     /**
      * Singleton accessor for [DeviceRepository].
+     *
+     * @public
+     * @param context Application context.
+     * @return The singleton [DeviceRepository] instance.
+     * @example
+     * ```kotlin
+     * val deviceRepo = DependencyManager.getDeviceRepository(carContext)
+     * ```
      */
+    @Synchronized
     fun getDeviceRepository(context: Context): DeviceRepository {
         if (_deviceRepository == null) {
             _deviceRepository = DeviceRepository(
@@ -120,7 +158,16 @@ object DependencyManager {
 
     /**
      * Singleton accessor for [DashboardRepository].
+     *
+     * @public
+     * @param context Application context.
+     * @return The singleton [DashboardRepository] instance.
+     * @example
+     * ```kotlin
+     * val dashboardRepo = DependencyManager.getDashboardRepository(carContext)
+     * ```
      */
+    @Synchronized
     fun getDashboardRepository(context: Context): DashboardRepository {
         if (_dashboardRepository == null) {
             _dashboardRepository = DashboardRepository(
@@ -134,7 +181,16 @@ object DependencyManager {
 
     /**
      * Singleton accessor for [FlowRepository].
+     *
+     * @public
+     * @param context Application context.
+     * @return The singleton [FlowRepository] instance.
+     * @example
+     * ```kotlin
+     * val flowRepo = DependencyManager.getFlowRepository(carContext)
+     * ```
      */
+    @Synchronized
     fun getFlowRepository(context: Context): FlowRepository {
         if (_flowRepository == null) {
             _flowRepository = FlowRepository(

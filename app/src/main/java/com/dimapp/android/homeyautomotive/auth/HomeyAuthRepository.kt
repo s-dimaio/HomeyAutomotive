@@ -11,8 +11,10 @@ import com.dimapp.android.homeyautomotive.api.CompanionToken
 import com.dimapp.android.homeyautomotive.core.DiagnosticLogManager
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -68,6 +70,12 @@ class HomeyAuthRepository(
 
     companion object {
         private val globalRefreshMutex = Mutex()
+        private val _systemNameHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
     /**
@@ -80,21 +88,22 @@ class HomeyAuthRepository(
 
     // ── Public Methods ─────────────────────────────────────────────────────────
     /**
-     * Retrieves the Hub session token (ownerApiToken) received from the Companion App,
+     * Retrieves the Hub session token received from the Companion App,
      * formatted as a `"Bearer <token>"` header value.
-     *
-     * This token is obtained during the OAuth2 flow via the Companion App
-     * and persisted in [TokenStorage].
      *
      * @public
      * @param hubId Optional target hub ID. Defaults to the currently active hub.
      * @return A valid `"Bearer <token>"` value, or `null` if not available.
+     * @example
+     * ```kotlin
+     * val bearer = authRepo.getValidDelegationToken()
+     * ```
      */
     suspend fun getValidDelegationToken(hubId: String? = null): String? {
         val sessionToken = storage.getHubSessionToken(hubId)
         if (sessionToken.isNullOrBlank()) {
             val target = hubId ?: storage.getSelectedHomeyId()
-            Log.w(TAG, "No Hub session token found for hub ${SanitizedHttpLogger.maskId(target)} — Hub API calls will return 401.")
+            Log.w(TAG, "[HomeyAuthRepository:getValidDelegationToken] No Hub session token found for hub ${SanitizedHttpLogger.maskId(target)}.")
             return null
         }
         return "Bearer $sessionToken"
@@ -168,20 +177,11 @@ class HomeyAuthRepository(
      * @public
      * @return `true` if the app is ready to make API calls to the selected Homey.
      * @example
-     * ```
-     * if (authRepo.isAuthenticated()) { MainTabScreen() } else { OAuthSignInScreen() }
+     * ```kotlin
+     * if (authRepo.isAuthenticated()) { /* navigate to MainTabScreen */ }
      * ```
      */
     fun isAuthenticated(): Boolean = storage.isConfigured()
-
-    /**
-     * Returns `true` if the user has selected an active Homey hub.
-     *
-     * @public
-     * @return `true` if a Homey hub ID and API URL are stored.
-     */
-    fun hasSelectedHomey(): Boolean =
-        !storage.getSelectedHomeyId().isNullOrBlank()
 
     /**
      * Initiates an OAuth2 auth session via the Homey AAOS Companion App.
@@ -304,47 +304,28 @@ class HomeyAuthRepository(
 
 
 
-    /**
-     * Logs out the user by clearing all OAuth2 tokens and Homey selection from storage.
-     *
-     * After logout, [isAuthenticated] will return `false` and the app should redirect
-     * to [com.dimapp.android.homeyautomotive.screens.OAuthSignInScreen].
-     *
-     * @public
-     * @example
-     * ```
-     * authRepo.logout()
-     * screenManager.push(OAuthSignInScreen(carContext))
-     * ```
-     */
-    fun logout() {
-        storage.clearAllAuth()
-        Log.d(TAG, "User logged out (all multi-hub tokens cleared).")
-    }
-
     // ── Private Methods ───────────────────────────────────────────────────────
 
     /**
      * Processes and persists all authentication data received from the Companion App.
      *
      * This method centralizes:
-     * 1. Hub name resolution (using homey_name from the token, with a safe fallback).
+     * 1. Hub name resolution (using `homey_name` from the token, querying the hub API off the main thread if generic/missing).
      * 2. Hub-specific token and URL persistence.
      * 3. User profile information saving.
-     *
-     * Note: The Companion App is Hub-centric and cannot provide the list of other Athom account
-     * hubs. Additional hubs are managed exclusively via manual ID entry.
+     * 4. Home location persistence if provided.
      *
      * @private
      * @param token The [CompanionToken] payload received after successful OAuth2 exchange.
+     * @example
+     * ```kotlin
+     * _saveAuthData(token)
+     * ```
      */
-    private fun _saveAuthData(token: CompanionToken) {
+    private suspend fun _saveAuthData(token: CompanionToken) {
         val homeyId = token.homey_id ?: return
         val apiUrl = token.homey_api_url ?: return
-        val sessionToken = token.session_token ?: run {
-            Log.e(TAG, "[HomeyAuthRepository:_saveAuthData] Failed: session_token is null in payload.")
-            return
-        }
+        val sessionToken = token.session_token
         val refreshSecret = token.athom_refresh_token ?: return
 
         // 1. Resolve hub name from token data, or query the REST API if generic/missing
@@ -372,33 +353,28 @@ class HomeyAuthRepository(
         // 4. Persist home location if provided
         token.location?.let { loc ->
             storage.saveHomeLocation(loc.latitude, loc.longitude, homeyId)
-            Log.d(TAG, "Home location saved for hub ${SanitizedHttpLogger.maskId(homeyId)}: (lat=***, lng=***)")
+            Log.d(TAG, "[HomeyAuthRepository:_saveAuthData] Home location saved for hub ${SanitizedHttpLogger.maskId(homeyId)}: (lat=***, lng=***)")
         }
 
-        Log.d(TAG, "Auth data successfully persisted for hub: ${SanitizedHttpLogger.maskId(homeyId)} (Name: $resolvedName)")
+        Log.d(TAG, "[HomeyAuthRepository:_saveAuthData] Auth data successfully persisted for hub: ${SanitizedHttpLogger.maskId(homeyId)} (Name: $resolvedName)")
     }
 
     /**
-     * Fetches the system name for a specific Homey hub from the REST API.
+     * Fetches the system name for a specific Homey hub from the REST API on [Dispatchers.IO].
      *
-     * Public method.
-     * Queries `GET /manager/system/name` and falls back to `GET /manager/system` to resolve
-     * the user-defined name configured in Homey (e.g., "Veggia", "Modena").
+     * Reuses a shared lightweight [OkHttpClient] instance and queries `GET /manager/system/name`,
+     * falling back to `GET /manager/system` to resolve the user-defined name configured in Homey.
      *
+     * @public
      * @param apiUrl The base API URL for the target Homey hub.
-     * @param sessionToken The OAuth2/Session Bearer token for authentication.
+     * @param sessionToken The scoped user session Bearer token for authentication.
      * @return The resolved user-configured system name, or `null` if unreachable.
      * @example
      * ```kotlin
      * val name = authRepo.fetchHubSystemName("https://677c0a03023b9cf8cd156f27.connect.athom.com/api/", token)
      * ```
      */
-    fun fetchHubSystemName(apiUrl: String, sessionToken: String): String? {
-        val client = OkHttpClient.Builder()
-            .connectTimeout(5, TimeUnit.SECONDS)
-            .readTimeout(5, TimeUnit.SECONDS)
-            .build()
-
+    suspend fun fetchHubSystemName(apiUrl: String, sessionToken: String): String? = withContext(Dispatchers.IO) {
         val baseUrl = apiUrl.trimEnd('/')
 
         // Primary attempt: GET /manager/system/name
@@ -409,19 +385,19 @@ class HomeyAuthRepository(
                 .get()
                 .build()
 
-            client.newCall(req1).execute().use { res ->
+            _systemNameHttpClient.newCall(req1).execute().use { res ->
                 if (res.isSuccessful) {
                     val raw = res.body?.string()?.trim()
                     if (!raw.isNullOrBlank()) {
                         val parsed = JsonParser.parseString(raw)
                         if (parsed.isJsonPrimitive) {
                             val str = parsed.asString.trim()
-                            if (str.isNotBlank()) return str
+                            if (str.isNotBlank()) return@withContext str
                         } else if (parsed.isJsonObject) {
                             val obj = parsed.asJsonObject
                             val name = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
                                 ?: obj.get("value")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                            if (!name.isNullOrBlank()) return name
+                            if (!name.isNullOrBlank()) return@withContext name
                         }
                     }
                 }
@@ -438,14 +414,14 @@ class HomeyAuthRepository(
                 .get()
                 .build()
 
-            client.newCall(req2).execute().use { res ->
+            _systemNameHttpClient.newCall(req2).execute().use { res ->
                 if (res.isSuccessful) {
                     val raw = res.body?.string()?.trim()
                     if (!raw.isNullOrBlank()) {
                         val parsed = JsonParser.parseString(raw)
                         if (parsed.isJsonObject) {
                             val name = parsed.asJsonObject.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
-                            if (!name.isNullOrBlank()) return name
+                            if (!name.isNullOrBlank()) return@withContext name
                         }
                     }
                 }
@@ -454,15 +430,19 @@ class HomeyAuthRepository(
             Log.d(TAG, "[HomeyAuthRepository:fetchHubSystemName] /manager/system failed: ${e.message}")
         }
 
-        return null
+        null
     }
 
     /**
      * Fetches and refreshes the home location coordinates and geofence barrier configuration from the active Homey Companion App.
      *
      * @public
-     * @param homeyId Optional target hub ID. If null, the currently active hub is used.
-     * @return [Pair] of latitude and longitude, or null if retrieval fails.
+     * @param homeyId Optional target hub ID. If `null`, the currently active hub is used.
+     * @return [Pair] of latitude and longitude, or `null` if retrieval fails.
+     * @example
+     * ```kotlin
+     * val coords = authRepo.refreshHomeLocation()
+     * ```
      */
     suspend fun refreshHomeLocation(homeyId: String? = null): Pair<Double, Double>? {
         val targetId = homeyId ?: storage.getSelectedHomeyId() ?: return null

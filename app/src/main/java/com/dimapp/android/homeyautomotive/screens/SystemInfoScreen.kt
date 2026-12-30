@@ -26,13 +26,14 @@ import com.dimapp.android.homeyautomotive.R
 class SystemInfoScreen(carContext: CarContext) : Screen(carContext) {
 
     /**
-     * Returns the template to display.
-     *
-     * Public method.
-     * Builds a [ListTemplate] with multiple informational rows and a back action.
+     * Builds a [ListTemplate] with AAOS system details, privacy link, and diagnostic log entry.
      *
      * @public
      * @return [ListTemplate] containing AAOS system details.
+     * @example
+     * ```kotlin
+     * val template = screen.onGetTemplate()
+     * ```
      */
     override fun onGetTemplate(): Template {
         val listBuilder = ItemList.Builder()

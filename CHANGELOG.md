@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.2] - 2026-12-30
+
+### Added
+- **Home Overview Detail Screen**: Tapping the Home Overview row (Home tab on API Level 8+, Devices tab on API Level <= 7) now opens `HomeOverviewDetailScreen`, a `ListTemplate` usable while driving with climate (temperature and humidity, indoor/outdoor), locks, lights, home presence (first names only, falling back to a count with Companion App <= 1.7.0), alarm and up to 2 custom readings. It auto-refreshes with the configured sync interval and offers a manual **Refresh** action; tapping Locks or Lights returns directly to the Devices tab (never exceeding the 5-step limit).
+- **Unit Test Coverage**: Added `SanitizedHttpLoggerTest` and extended `HomeOverviewLogicTest`.
+
+### Changed
+- **Code Cleanup & Optimization**: Removed unused code (`FlowListScreen`, `HomeyDashboard`, `FlowTriggerDto`, `buildCategoryList`, `_getVisibleDevices`, unused drawables and ProGuard rules), completed KDoc on every method and aligned structured logging (`[ClassName:methodName]`).
+- **Privacy & Security**: Hub IDs, tokens and network details are now masked consistently in all logs via `SanitizedHttpLogger`.
+- **Icon Cache**: Clearing the icon cache from Settings now also purges the in-memory icon cache of the Home screen.
+- **Build Tooling**: Upgraded Android Gradle Plugin from `9.4.1` to `9.5.3`.
+- **Companion App**: Home presence names require Homey Companion App `1.7.1` (older versions keep working with the presence count).
+
+## [1.12.0] - 2026-12-29
+
+### Added
+- **Automatic Homey ID Discovery over Wi-Fi**: Added local mDNS discovery (`_homey._tcp`) via `HomeyMdnsDiscovery` and a **Scan Wi-Fi** action button in `HomeyIdSetupScreen`'s `ActionStrip`, automatically pre-filling the Homey ID when a single hub is detected (with dynamic `ic_wifi` / `ic_wifi_off` status feedback and offline toast notice).
+- **Unit Test Coverage**: Added `HomeyMdnsDiscoveryTest`.
+
+### Changed
+- **Log Sanitization**: Extended `SanitizedHttpLogger` to redact discovered hub IDs and local IP addresses during mDNS discovery.
+
 ## [1.11.0] - 2026-12-28
 
 ### Added

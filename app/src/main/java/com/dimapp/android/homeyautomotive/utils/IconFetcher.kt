@@ -21,6 +21,7 @@ import com.dimapp.android.homeyautomotive.R
 import com.dimapp.android.homeyautomotive.storage.TokenStorage
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -46,6 +47,21 @@ object IconFetcher {
     }
 
     private var imageLoader: ImageLoader? = null
+
+    /** Monotonic counter incremented on every [clearCache] call so screens drop RAM icon caches too. */
+    private val _cacheGeneration = AtomicLong(0L)
+
+    /**
+     * Returns the current icon cache generation counter.
+     *
+     * @public
+     * @return Monotonic counter value that increments whenever [clearCache] runs.
+     * @example
+     * ```kotlin
+     * val currentGen = IconFetcher.getCacheGeneration()
+     * ```
+     */
+    fun getCacheGeneration(): Long = _cacheGeneration.get()
 
     /**
      * Lazy-initialises and returns the Coil [ImageLoader] with SVG capabilities,
@@ -105,13 +121,16 @@ object IconFetcher {
     }
 
     /**
-     * Clears both disk and memory caches. Useful for manual user refresh.
-     *
-     * Public method.
+     * Clears both disk and memory caches and increments the cache generation counter
+     * so active UI icon managers also purge their in-memory [CarIcon] caches.
      *
      * @public
      * @param context App context.
-     * @example IconFetcher.clearCache(context, storage)
+     * @param storage Shared [TokenStorage] instance.
+     * @example
+     * ```kotlin
+     * IconFetcher.clearCache(context, storage)
+     * ```
      */
     @OptIn(ExperimentalCoilApi::class)
     suspend fun clearCache(context: Context, storage: TokenStorage) {
@@ -119,6 +138,7 @@ object IconFetcher {
             val loader = _getImageLoader(context, storage)
             loader.diskCache?.clear()
             loader.memoryCache?.clear()
+            _cacheGeneration.incrementAndGet()
         }
     }
 
@@ -190,47 +210,19 @@ object IconFetcher {
     }
 
     /**
-     * Downloads an icon from Homey or CDN, scales it, and wraps it into a [CarIcon] on a white card.
-     *
-     * Public method.
-     *
-     * @public
-     * @param context App context.
-     * @param urlOrPath The icon URL (absolute) or relative path (from `iconObj.url`).
-     * @param storage Shared [TokenStorage] instance (from [DependencyManager]) used to
-     *   inject the Bearer token and resolve the active Homey hub ID for URL reconstruction.
-     * @param badgeType The type of badge to render in the top-right corner. Defaults to [BadgeType.NONE].
-     * @param dotColor Optional custom color when [badgeType] is [BadgeType.DOT_ALERT].
-     * @return [CarIcon] if successful, `null` if empty or download fails.
-     * @example
-     * ```
-     * val icon = IconFetcher.fetchCarIcon(carContext, device.iconUrl, storage, IconFetcher.BadgeType.LIGHT_ON)
-     * ```
-     */
-    suspend fun fetchCarIcon(
-        context: Context,
-        urlOrPath: String?,
-        storage: TokenStorage,
-        badgeType: BadgeType = BadgeType.NONE,
-        dotColor: Int? = null
-    ): CarIcon? {
-        val drawable = fetchDrawable(context, urlOrPath, storage) ?: return null
-        return getStyledIconFromDrawable(context, drawable, badgeType, dotColor)
-    }
-
-    /**
-     * Creates a styled CarIcon from a local resource ID, applying the same white card look.
-     *
-     * Public method.
+     * Creates a styled [CarIcon] from a local resource ID, applying the same white card look.
      *
      * @public
      * @param context App context.
      * @param resId The drawable resource ID.
      * @param badgeType The type of badge to render in the top-right corner. Defaults to [BadgeType.NONE].
      * @param dotColor Optional custom color when [badgeType] is [BadgeType.DOT_ALERT].
+     * @param centerContent When `true`, centers the icon across the full card width without badge spacing.
      * @return A styled [CarIcon].
      * @example
-     * val icon = IconFetcher.getStyledIconFromResource(context, R.drawable.my_icon, IconFetcher.BadgeType.DOT_ALERT)
+     * ```kotlin
+     * val icon = IconFetcher.getStyledIconFromResource(context, R.drawable.ic_overview_home, centerContent = true)
+     * ```
      */
     fun getStyledIconFromResource(
         context: Context,
@@ -254,18 +246,20 @@ object IconFetcher {
     }
 
     /**
-     * Internal helper to draw any drawable positioned on the left portion of a white rounded-corner card,
-     * preserving intrinsic aspect ratio, with an optional status badge in the dedicated top-right area.
-     * Consistently used for both fetched icons, placeholders, and overview badges.
-     *
-     * Private method.
+     * Internal helper to draw any drawable onto a white rounded-corner card, preserving intrinsic
+     * aspect ratio, with an optional status badge in the dedicated top-right area.
      *
      * @private
      * @param context App context.
      * @param drawable The source drawable to render inside the card.
      * @param badgeType The type of badge to render in the top-right corner.
      * @param dotColor Optional custom color for [BadgeType.DOT_ALERT].
+     * @param centerContent When `true`, centers the drawable across the full card width.
      * @return A 256x256 software [Bitmap] with the icon on a white rounded card.
+     * @example
+     * ```kotlin
+     * val bitmap = _drawIconOnCard(context, drawable, BadgeType.LIGHT_ON)
+     * ```
      */
     private fun _drawIconOnCard(
         context: Context,
